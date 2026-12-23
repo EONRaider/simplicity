@@ -20,14 +20,19 @@ $ cat .claude/simplicity-cleanup.json
 {"delete_without_asking": true}
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list
 safe folder:/home/dev/code/atlas/.claude/worktrees/agent-c3d4@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-safe branch:fix/tile-expiry@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  this session made it and its commit stays
+safe branch:worktree-agent-c3d4@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
+ask  branch:fix/tile-expiry@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  delete: this session made it and its commit stays
 ask  branch:draft/warm-up@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: no branch that will be kept has this commit
 now: 21 local branches, 3 folders, 8 server branches
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py apply --own
 before: 21 local branches, 3 folders, 8 server branches
 deleted folder:/home/dev/code/atlas/.claude/worktrees/agent-c3d4@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a
-deleted branch:fix/tile-expiry@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a
+deleted branch:worktree-agent-c3d4@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a
 after: 20 local branches, 2 folders, 8 server branches
+$ python3 <plugin>/skills/cleanup/scripts/leftovers.py apply (with the picked keys)
+before: 20 local branches, 2 folders, 8 server branches
+deleted <each picked key>
+after: the counts, lower by what was deleted
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py check (after the deletions)
 branch:draft/warm-up@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18: leftovers.py apply --pick 'branch:draft/warm-up@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18'
 (exit 1)

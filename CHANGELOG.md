@@ -14,18 +14,20 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
   made. A new script, `skills/cleanup/scripts/leftovers.py`, sorts each one:
   `safe` (loses nothing), `ask` (may hold something found nowhere else) or
   `held` (in use, or it can't be judged).
-  - **What "loses nothing" takes.** A record shows Claude made the item and
-    its helper has ended. Its commit is in a branch the server confirmed in
-    this run or in the session's own checked-out branch, or a pull request
-    into the default branch was merged at exactly that commit. What stays is
+  - **What "loses nothing" takes.** A record shows that a helper made the
+    item and has ended. Its commit is in the server's default branch, read
+    again in this run, or in the session's own checked-out branch, or a pull
+    request into the default branch was merged at exactly that commit. A
+    commit that is only pushed doesn't count. What stays is
     fixed before the first delete and never includes another listed item. A
     worktree must also have no uncommitted, untracked or hidden file, no
     ignored file but build output, no lock, no submodule and no process
     inside.
   - **Deleting without a question is off by default.** A project turns it on
     with `delete_without_asking` in `.claude/simplicity-cleanup.json`, and
-    even then only for the session's own items (`apply --own`). Everything
-    else, other sessions' helpers included, is one grouped question.
+    even then only for the session's own helpers (`apply --own`). Everything
+    else, the session's own branches included, is one grouped question. What
+    could lose something goes only by name, with `--pick-unmerged`.
   - **Each delete is checked again, and bound to the commit that was shown.**
     A branch that moved survives. The name and commit id go to a restore
     list first. The script never forces, prunes or pushes.

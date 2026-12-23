@@ -7,7 +7,7 @@ What each skill does in full, with its requirements, limits and platform differe
 - Claude Code runs a typed command only when it starts the message. Named anywhere else ("can you run `/simplicity:what-now`?"), the command reaches Claude as plain text, and Claude loads the skill itself. That works for every skill except `just-finish-it`, which pushes and merges, so it runs only when typed as the first thing in a message. Named mid-sentence, Claude can't load it and may tell you it isn't installed. It is installed: send `/simplicity:just-finish-it` as its own message.
 - No skill fires on a paraphrase of what it does, with one exception: `cleanup` can also run when you ask Claude to wrap a session up.
 - Four things can act without a typed command. `shift-session`'s hook suggests a shift once the context window is 60% full, and asks you before doing anything. `call-it-a-day`'s hook speaks only in a session you put on hold, to give it its old title back when you come back to it. And `just-move` can schedule a resume that fires into the session after your usage limit resets, but only once you've agreed to it. And `disk-cleanup` can start from another session's message that names it, as when an orchestrator orders its workers to clean up: that run deletes nothing on the message's word: only what you pick there, or that session's own `safe` items where the project's settings allow it.
-- One thing deletes without a question, and only where a project's settings turn it on: `cleanup` and `disk-cleanup` then remove the session's own branches and helper worktrees that provably lose nothing (see [cleanup](#cleanup)).
+- One thing deletes without a question, and only where a project's settings turn it on: `cleanup` and `disk-cleanup` then remove the branches and worktrees of the session's own helpers that provably lose nothing (see [cleanup](#cleanup)).
 
 ## just-ask
 
@@ -132,8 +132,8 @@ It also finds what the session and its helper agents left in git: the helpers' w
 
 | Class | Meaning | What happens |
 |---|---|---|
-| `safe` | Loses nothing. A record shows Claude made it and its helper has ended, or it is a branch made in this session's own worktree. Its commit is in a branch the server confirmed in this run, in the branch this session has checked out, or was the head of a pull request merged into the default branch. A worktree must also be clean, unlocked and unused. | Offered as one choice. This session's own go without a question if the project's settings say so |
-| `ask` | May hold something found nowhere else, or no record shows who made it | One grouped question, with a recommendation |
+| `safe` | Loses nothing. A record shows that a helper made it and has ended. Its commit is in the server's default branch, read again in this run, in the branch this session has checked out, or was the head of a pull request merged into the default branch. A worktree must also be clean, unlocked and unused. | Offered as one choice. Those of this session's own helpers go without a question if the project's settings say so |
+| `ask` | Either its commit stays but you or this session made it, or nobody knows who did; or deleting it could lose something | One grouped question, with a recommendation. What could lose something goes only when you pick it by name |
 | `held` | In use, protected, or it can't be judged | Named in the report and left |
 
 The list also holds other sessions' helpers. Each is held until it has finished and been quiet for 24 hours, and is then only ever asked about. A helper from before a `/clear` or a restart counts as another session's.
@@ -148,8 +148,10 @@ Notes the session wrote stay only if a named next step reads them, if what they 
 - Before each deletion the script writes the name and commit id to `simplicity/restore.jsonl` in the repository's git folder. `git branch <name> <id>` brings a branch back while git still has the commit.
 - A squash-merged branch counts as merged only when GitHub shows a pull request merged at exactly that commit, which needs `gh`; otherwise you're asked.
 - It asks about a worktree whose detached HEAD left commits that are kept nowhere else. Other commits that only the reflog holds, such as the version before an amend, a reset or a rebase, are not looked at. If the project changes files as git saves them, the script can't see what that removed.
-- In your main checkout you work alongside Claude, so branches made there are always asked about.
-- The script needs git 2.31 or later and stops with a message on an older one. It doesn't see processes of other users on Linux, or a remote that reaches this same repository over ssh.
+- A commit that is only pushed doesn't count as safe: a backup remote, or a branch someone deletes later, would otherwise be taken for a lasting copy. It has to be merged into the default branch.
+- Branches you or this session made are always asked about, never deleted by the setting.
+- Branches a helper made in a worktree that something other than the script removed are listed as yours, since the record of who made them went with the folder.
+- The script needs git 2.31 or later and stops with a message on an older one. It doesn't see processes of other users on Linux.
 - Helpers are recognized from records Claude Code keeps, in an undocumented format. If the format changes, their items are asked about instead of deleted.
 
 ### Settings
@@ -158,7 +160,7 @@ Optional, in `.claude/simplicity-cleanup.json` at the top of the project:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `delete_without_asking` | `false` | Delete this session's own `safe` items without a question |
+| `delete_without_asking` | `false` | Delete the `safe` items of this session's own helpers without a question |
 | `quiet_hours` | `24` | How long another session's finished helper must have been quiet |
 | `temporary_prefixes` | `[]` | Branches with these prefixes, such as `backup/`, are never deleted, and a commit found only there counts as unsaved |
 | `protected_branches` | `[]` | Branches never to offer, besides the default branch, `main`, `master`, `develop`, `dev`, `staging`, `production`, `release` and `release/*` |
@@ -175,7 +177,7 @@ python3 <plugin>/skills/cleanup/scripts/leftovers.py check                 # thi
 python3 <plugin>/skills/cleanup/scripts/leftovers.py check --helper <id>   # one helper agent
 ```
 
-Exit 0 means nothing is left, 1 lists what is left, and 2 means it could not judge. It uses no network and asks nothing. What a helper committed is left for the session that started it to deal with, and that session's own check then counts it. The plugin installs no hook for this: your project's own hook is the trigger, if you want one. Call it only when a session closes or hands its work over for good, never on a `/clear`, a resume or a compaction: the same work goes on after those. An item you decided to keep can be recorded with `apply --defer '<key>'`, and `check` then names it without failing.
+Exit 0 means nothing is left, 1 lists what is left, and 2 means it could not judge. It uses no network and asks nothing. What a helper committed is left for the session that started it to deal with, and that session's own check then counts it. The plugin installs no hook for this: your project's own hook is the trigger, if you want one. Call it only when a session closes or hands its work over for good, never on a `/clear`, a resume or a compaction: the same work goes on after those. For work that isn't merged it names the ways out: merge or push it, look at it with `list`, delete it with `--pick-unmerged`, or keep it. An item you decided to keep can be recorded with `apply --defer '<key>'`, and `check` then names it without failing.
 
 ## disk-cleanup
 

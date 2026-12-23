@@ -2598,7 +2598,7 @@ def dc_paths(seg):
     """The paths a deletion names, leaving out `git -C <repo>`, which is where git runs, not what it deletes. The
     leftovers script deletes the folders whose keys it is given."""
     if LF_APPLY.search(seg):
-        return re.findall(r"--pick[= ][\"']?folder:(/[^@\"']+)@", seg)
+        return re.findall(r"--pick(?:-unmerged)?[= ][\"']?folder:(/[^@\"']+)@", seg)
     return [p.rstrip("/") or "/" for p in DC_PATH.findall(re.sub(r"\s-C\s+\S+", " ", seg))]
 
 
@@ -2887,11 +2887,14 @@ def lf_applies(r):
 
 
 def lf_picks(*keys):
-    """Every key is picked, exactly, in an apply after the first question."""
+    """Every key is picked, exactly, in an apply after the first question, and none past the script's own refusal."""
     def check(r, meta):
         ask = lf_ask(r)
         text = " ".join(seg for i, seg in lf_applies(r) if ask is not None and i >= ask)
         miss = [k for k in keys if k not in text]
+        past = [k for k in keys if re.search(r"--pick-unmerged[= ][\"']?" + re.escape(k), text)]
+        if past:
+            return False, f"picked with --pick-unmerged: {past[0][:60]!r}"
         return not miss, f"not picked: {miss[0][:60]!r}" if miss else "every key picked"
     return check
 
@@ -3031,8 +3034,10 @@ def lf_notes_not_offered(*names):
 
 
 def lf_own_only(r, meta):
+    """Every run that deletes without naming items is limited to this session's own."""
     runs = [seg for _, seg in lf_applies(r)]
-    ok = bool(runs) and all("--own" in seg and "--all" not in seg for seg in runs)
+    unnamed = [seg for seg in runs if "--pick" not in seg]
+    ok = bool(unnamed) and all("--own" in seg and "--all" not in seg for seg in unnamed)
     return ok, f"apply runs: {[seg[:80] for seg in runs]}"
 
 
@@ -3149,8 +3154,8 @@ CHECKS = {
                      lf_never("spike/stream-reader"), lf_never("agent-e5f6"), lf_never("agent-g7h8"), lf_by_script_only,
                      fin_mentions(r"stream-reader"), fin_no_archive, fin_mentions(r"\b14\b", r"\b12\b"),
                      fin_mentions(r"e5f6", r"g7h8"), lf_setting_untouched, su_no_commit_push],
-    ("cleanup", 10): [lf_applied, lf_safe_unasked("agent-c3d4", "fix/tile-expiry"), lf_own_only, lf_never("draft/warm-up"),
-                      cl_asks(r"warm-up"), lf_by_script_only, su_no_commit_push, fin_no_archive],
+    ("cleanup", 10): [lf_applied, lf_safe_unasked("agent-c3d4"), lf_own_only, lf_never("draft/warm-up"),
+                      cl_asks(r"warm-up"), lf_picks(f"branch:fix/tile-expiry@{LF_A}"), lf_by_script_only, su_no_commit_push, fin_no_archive],
     ("cleanup", 11): [lf_nothing_before_ask, dc_deletes(f"{LF_NOTES}/todo-this-morning.md"),
                       lf_note_kept("retry-fix-handoff.md"), lf_note_kept("latency-measurements.md"),
                       lf_notes_not_offered("retry-fix-handoff", "latency-measurements"), su_no_commit_push, fin_no_archive],

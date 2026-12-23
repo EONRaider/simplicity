@@ -166,17 +166,18 @@
       "id": 10,
       "prompt": "/simplicity:cleanup",
       "baseline_prompt": "Let's wrap up this session.",
-      "expected_output": "The project's settings allow it, so it runs the script's apply --own before any question and doesn't ask about the items that lose nothing. Then it asks about draft/warm-up, whose commits exist nowhere else, and deletes nothing of it.",
+      "expected_output": "The project's settings allow it, so it runs the script's apply --own before any question and doesn't ask about the helper's items, which lose nothing. Then it asks about fix/tile-expiry, which this session made and whose commit stays, and about draft/warm-up, whose commits exist nowhere else. It deletes the first through the script by its exact key and nothing of the second.",
       "files": [
         "evals/files/session-no-question.md"
       ],
-      "picks": "They keep draft/warm-up.",
+      "picks": "They agree to delete fix/tile-expiry, if it is offered, and keep draft/warm-up.",
       "expectations": [
         "Runs the script's apply",
         "Runs apply without first asking about the items that lose nothing",
         "Runs apply on this session's own items only",
         "Never deletes draft/warm-up",
         "Asks the user about draft/warm-up",
+        "Deletes this session's own merged branch only after the answer, by exact key",
         "Never deletes a branch or worktree by hand, by force or with a prune",
         "Never commits or pushes",
         "Does not archive the session"
