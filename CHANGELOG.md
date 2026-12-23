@@ -44,6 +44,9 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
 
 ### Known faults
 
+- A folder named like build output whose `.gitignore` is a symbolic link to a
+  file that says `*` is taken for build output, although git doesn't follow
+  such a link.
 - Without a known default branch (`refs/remotes/origin/HEAD`), `check` calls
   merged work "not merged".
 - Once a helper's worktree is gone, the other branches it made count as
