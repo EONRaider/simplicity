@@ -5,9 +5,9 @@ This script deletes nothing. ``list`` and ``check`` change no file at all, and
 ``check`` uses no network. ``apply --defer`` only writes down what the user decided
 to keep for now.
 
-Exit codes: ``list`` and ``apply`` return 0 when done, 1 when a key was
-refused or could not be recorded, 2 when they could not run. ``check`` returns 0 when nothing is
-left, 1 when something is, 2 when it could not judge.
+Exit codes: ``list`` and ``apply`` return 0 when done, 1 when a key was refused or
+could not be recorded, 2 when they could not run. ``check`` returns 0 when nothing
+is left, 1 when something is, 2 when it could not judge.
 
 Needs git 2.31 or later. Not looked at: commits that only a reflog holds after an
 amend, a reset, a rebase or a ref moved by a plumbing command, what a git filter
@@ -472,7 +472,22 @@ def output_of(path: str) -> str:
     return "/".join(parts[: ends[0]]) if ends else ""
 
 
-def look_inside(path: str, tracked: set[str]) -> str:
+def ignored_output(entry: str, ignored: Container[str]) -> str:
+    """Return the build output folder that an ignored entry is or lies in, if any.
+
+    Git has to ignore the folder itself, or the folder ignores all it holds.
+    """
+    parts = entry.split("/")
+    if entry.endswith("/") and parts[-2] in BUILD_OUTPUT:
+        return entry
+    for end in range(1, len(parts)):
+        folder = "/".join(parts[:end])
+        if parts[end - 1] in BUILD_OUTPUT and f"{folder}/.gitignore" in ignored:
+            return f"{folder}/"
+    return ""
+
+
+def look_inside(path: str, tracked: set[str], outputs: set[str]) -> str:
     """Name what a folder holds that git's own lists don't show, if anything."""
     for top, folders, files in os.walk(path, onerror=fail):
         names = {*folders, *files}
@@ -480,11 +495,13 @@ def look_inside(path: str, tracked: set[str]) -> str:
             return f"another repository is in {top}, commit or remove what it holds"
         inner = top[len(path) + 1 :]
         output = output_of(inner)
-        if not output or (inner != output and os.path.basename(output) in PACKAGES):
+        packages = os.path.basename(output) in PACKAGES and f"{output}/" in outputs
+        if not output or (packages and inner != output):
             continue
         for name in names:
             if SECRET.fullmatch(name) and f"{inner}/{name}" not in tracked:
-                return f"move away or remove {top}/{name}, it may be found nowhere else"
+                what = f"commit or remove {top}/{name}, or move it away if it is a key"
+                return f"{what}, it may be found nowhere else"
     return ""
 
 
@@ -498,16 +515,17 @@ def obstacle(path: str, git_folder: Path, linked: Container[str]) -> Verdict | N
     if changed:
         return Verdict("never", f"commit or remove {some(changed)}")
     tracked = {name for _, _, name in index}
-    for entry in ignored:
-        output = output_of(os.path.dirname(entry))
-        if not output or any(name.startswith(f"{output}/") for name in tracked):
+    known = {*ignored}
+    outputs = {x: ignored_output(x, known) for x in ignored}
+    for entry, output in outputs.items():
+        if not output or any(name.startswith(output) for name in tracked):
             reason = f"commit or remove {entry}, which git ignores"
             return Verdict("never", f"{reason}, it may be found nowhere else")
     for tag, _, name in index:
         if tag.islower() or (tag == "S" and not missing(f"{path}/{name}")):
             reason = f"commit or remove {name}, git was told to overlook its changes"
             return Verdict("never", reason)
-    if found := look_inside(path, tracked):
+    if found := look_inside(path, tracked, {*outputs.values()}):
         return Verdict("never", found)
     return None
 
