@@ -861,6 +861,17 @@ def test_branch_a_rebase_will_write_is_kept(armed: World, way: str) -> None:
     assert_kept(armed, helper.branch_key, "ask", "held")
 
 
+def test_branch_behind_another_name_is_not_deleted(armed: World) -> None:
+    helper = armed.helper()
+    armed.git("branch", "mine", helper.head)
+    alias = f"refs/heads/{helper.branch}"
+    armed.git("symbolic-ref", alias, "refs/heads/mine")
+    armed.age()
+    done = armed.run("apply", "--pick", helper.branch_key)
+    assert armed.branches().get("mine") == helper.head, done.text
+    assert f"worktree-agent-{CONTROL}" not in armed.branches()
+
+
 def test_branch_being_bisected_is_kept(armed: World) -> None:
     helper = armed.helper(head=armed.id("main"))
     armed.git("checkout", "-q", helper.branch)
