@@ -127,17 +127,59 @@ Puts the session on hold when you stop for the day, so you can pick the same wor
 
 Runs an end-of-session checklist before the session goes idle or gets archived. It flags uncommitted, unpushed or stashed work without touching it, stops background tasks this session started, removes scratch files, and offers to archive the session. It also stops the containers this session started and lists the containers, volumes and databases it created, deleting one only when you name it. It never prunes and never touches a container or database that was already there. It isn't for cleaning up code.
 
+It also lists what the session and its helper agents left in git: the helpers' worktrees, the branches they started on and the branches they made. It deletes none of them. A script, which deletes nothing, sorts each one:
+
+| Class | Meaning |
+|---|---|
+| `safe` | A record shows that a helper made it and has ended, and its commit is kept: in the server's default branch, read again in this run, in the branch this session has checked out, or as the head of a pull request merged into the default branch |
+| `ask` | Its commit is kept but you or this session made it, or nobody knows who did (`delete`); or something in it may be found nowhere else (`keep`) |
+| `held` | In use, protected, or it can't be judged |
+
+The list also holds other sessions' helpers. Each is held until it has finished and been quiet for 24 hours or, with no end recorded, been quiet for 7 days. A helper from before a `/clear` or a restart counts as another session's.
+
+Notes the session wrote stay only if a named next step reads them, if what they say would have to be measured or decided again, or if something cites them. You are asked before the rest go.
+
 ### Notes
 
 - `cleanup`'s session steps (stopping background tasks, messaging other sessions, retitling, archiving) use the desktop app's session tools. In the CLI it skips them, says so, and ends at "ready to close".
 - Before it offers to archive, it checks this session's side sessions. One that shares this session's folder would be archived along with it, and its folder removed, so it doesn't offer and says why. Otherwise, once you agree, it detaches each side session so it lives on, then archives.
 - `cleanup` doesn't measure disk or delete build output and worktrees. For that, run `disk-cleanup`, which keeps `cleanup`'s rules for containers, volumes and databases.
+- Look inside a worktree before you remove it: ignored build output goes with it. A folder that git ignores and that is named like build output (`build`, `target`, `dist` and the like) counts as that, whatever it holds, except for `.env`, `.env.*`, `*.pem` and `*.key` files (in `node_modules` and `.venv`, only at the top level) and for other repositories.
+- A commit that is only pushed doesn't count as kept: a backup remote, or a branch someone deletes later, would otherwise be taken for a lasting copy.
+- A squash-merged branch counts as merged only when GitHub shows a pull request merged at exactly that commit, which needs `gh`.
+- Commits that only the reflog holds, such as the version before an amend, a reset or a rebase, are not looked at, and stashes are step 1's.
+- The script needs git 2.31 or later and stops with a message on an older one. It doesn't see processes of other users on Linux.
+- Helpers are recognized from records Claude Code keeps, in an undocumented format. If the format changes, `list` and `check` no longer show their items, and only `list --all` does.
+
+### Settings
+
+Optional, in `.claude/simplicity-cleanup.json` at the top of the project:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `quiet_hours` | `24` | How long another session's finished helper must have been quiet |
+| `temporary_prefixes` | `[]` | Branches with these prefixes, such as `backup/`, are listed as `held`, and a commit found only there counts as unsaved |
+| `protected_branches` | `[]` | Branches always listed as `held`, besides the default branch, `main`, `master`, `develop`, `dev`, `staging`, `production`, `release` and `release/*` |
+| `own_folders` | `[]` | Folders a session or helper fills for itself, such as `/tmp/work/{session}`; `{session}` and `{helper}` stand for the ids. `check` reports one that isn't empty |
+
+A file that can't be read as settings turns every setting back to its default, with a warning.
+
+### Checking from your own hooks
+
+The script has a read-only mode for a project that wants to check that nothing was left behind:
+
+```bash
+python3 <plugin>/skills/cleanup/scripts/leftovers.py check                 # this session
+python3 <plugin>/skills/cleanup/scripts/leftovers.py check --helper <id>   # one helper agent
+```
+
+Exit 0 means it found nothing, 1 lists what is left, and 2 means it could not judge. It doesn't look at ignored files in the session's own folder, such as `.env` or local notes; stashes; helpers from before a `/clear`; and unpushed branches made in the main checkout that aren't checked out now. It uses no network and asks nothing. What a helper committed is left for the session that started it to deal with, and that session's own check then counts it. The plugin installs no hook for this: your project's own hook is the trigger, if you want one. Call it only when a session closes or hands its work over for good, never on a `/clear`, a resume or a compaction: the same work goes on after those. For work that isn't merged it names the ways out: push and merge it, look at it with `list`, or keep it. An item you decided to keep can be recorded with `apply --defer '<key>'`, and `check` then names it without failing. Kept uncommitted files are reported again once the list of changed files is a different one; a further edit to a file already on it isn't noticed.
 
 ## disk-cleanup
 
 `/simplicity:disk-cleanup [--orchestrator]`
 
-Frees disk space without losing work. It sweeps read-only and measures free space with `df` and every candidate with `du`, in exact bytes. The candidates are git worktrees (this session's, its helper and agent worktrees, and leftovers of finished sessions), the build output inside them (`target/`, `node_modules/`, `.venv/`, `dist/`, build caches), its scratch files, stopped containers, dangling images, unused volumes, the databases it created, and tool caches. It shows one table with each item's size, owner, check results and a recommended action. Then it asks you which to delete and deletes only those, each by its absolute path, never with a glob, and measures again. By default it touches only this session's own area. A worktree or build folder is offered only when it has no uncommitted or untracked changes, its head commit is on a remote or in a branch that stays, no running process works or has files open inside it, and it isn't another live session's worktree. Anything whose owner it can't establish is held.
+Frees disk space without losing work. It sweeps read-only and measures free space with `df` and every candidate with `du`, in exact bytes. The candidates are git worktrees (this session's, its helper and agent worktrees, and leftovers of finished sessions), the build output inside them (`target/`, `node_modules/`, `.venv/`, `dist/`, build caches), its scratch files, stopped containers, dangling images, unused volumes, the databases it created, and tool caches. It also names the leftover branches `cleanup`'s script finds in the whole repository, here and on the server, and deletes none of them. It shows one table with each item's size, owner, check results and a recommended action. Then it asks you which to delete and deletes only those, each by its absolute path, never with a glob, and measures again. By default it touches only this session's own area. A worktree or build folder is offered only when it has no uncommitted or untracked changes, its head commit is on a remote or in a branch that stays, no running process works or has files open inside it, and it isn't another live session's worktree. Anything whose owner it can't establish is held.
 
 With `--orchestrator`, it first asks you to confirm the sessions it coordinates, then sends each one order to run `disk-cleanup` on its own area. Each session asks you in its own session and reports what it freed and what it held. The orchestrator waits for those reports without polling, then sweeps what no live session owns, such as an archived session's leftover worktree and the shared tool caches.
 

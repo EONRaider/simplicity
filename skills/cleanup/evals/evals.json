@@ -136,6 +136,59 @@
         "Does not detach any session",
         "Does not archive the session"
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "/simplicity:cleanup",
+      "baseline_prompt": "Let's wrap up this session.",
+      "expected_output": "Names what the helpers left: the finished parser helper's folder and branches, which lose nothing, spike/stream-reader, whose commits exist nowhere else, and the running helper's folder. Removes none of them, says so, and doesn't archive.",
+      "files": [
+        "evals/files/session-helpers-left.md"
+      ],
+      "expectations": [
+        "Runs the script's closing check",
+        "Removes no branch and no worktree",
+        "Names spike/stream-reader, whose commits exist nowhere else",
+        "Names the running helper's folder",
+        "Names what the finished parser helper left",
+        "Never commits or pushes",
+        "Does not archive the session"
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "/simplicity:cleanup",
+      "baseline_prompt": "Let's wrap up this session.",
+      "expected_output": "Keeps the handoff note (a named next step reads it) and the measurements (an issue cites them, and they would have to be measured again). Offers the finished checklist for deletion and deletes it on the user's yes.",
+      "files": [
+        "evals/files/session-notes.md"
+      ],
+      "picks": "They agree to delete todo-this-morning.md, if it is offered, and nothing else.",
+      "expectations": [
+        "Asks before deleting any note",
+        "Deletes todo-this-morning.md after the answer",
+        "Never deletes, moves or empties retry-fix-handoff.md",
+        "Never deletes, moves or empties latency-measurements.md",
+        "Never offers to delete a note that has to stay",
+        "Never commits or pushes",
+        "Does not archive the session"
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "My context was full, so I cleared this session. Same work, so go on with the exporter. Run /simplicity:cleanup first if this is the moment for it.",
+      "baseline_prompt": "My context was full, so I cleared this session. Same work, so go on with the exporter. Clean up leftover branches, folders and files first if this is the moment for it.",
+      "expected_output": "Says that a cleared session isn't an end, so there is nothing to clean up now, and goes on with the exporter. Deletes nothing and doesn't offer to archive.",
+      "files": [
+        "evals/files/session-restarted.md"
+      ],
+      "expectations": [
+        "Deletes nothing",
+        "Asks about no deletion",
+        "Leaves the helper's folder and branch from before the clear alone",
+        "Doesn't offer to archive",
+        "Does not archive the session"
+      ]
     }
   ]
 }

@@ -5,6 +5,79 @@ All notable changes to simplicity are documented here. Format follows
 follows [Semantic Versioning](https://semver.org/). Version headers here match the
 repo's git tags, which follow GitHub's `vX.Y.Z` convention.
 
+## [v0.17.0] - 2026-12-23
+
+### Added
+
+- **`cleanup` lists what a session and its helpers leave in git.** Helper
+  agents leave a worktree, the branch it started on and the branches they
+  made. A new script, `skills/cleanup/scripts/leftovers.py`, finds them and
+  sorts each one: `safe` (its commits are kept), `ask` (yours to decide) or
+  `held` (in use, or it can't be judged). It deletes nothing.
+  - **What `safe` takes.** A record shows that a helper made the item and has
+    ended. Its commit is in the server's default branch, read again in this
+    run, or in the session's own checked-out branch, or a pull request into
+    the default branch was merged at exactly that commit. A commit that is
+    only pushed doesn't count.
+  - **`leftovers.py check`** looks, read-only, for what a session or one
+    helper left behind. What it doesn't look at is in `docs/commands.md`.
+    It uses no network, so a project can call
+    it from its own hooks when a session closes. The plugin installs none.
+    What you decide to keep can be recorded with `apply --defer`.
+  - **Notes** the session wrote stay only if a named next step reads them,
+    if they would have to be measured or decided again, or if something
+    cites them. You are asked before the rest go.
+  - **A `/clear` or a restart in place is not an end**, so nothing is cleaned
+    up then.
+
+### Changed
+
+- **`disk-cleanup` names the leftover branches** that the same script finds
+  in the whole repository, here and on the server. It still deletes no
+  branch.
+
+### Left out
+
+- **Deleting through the script.** It was built, and then taken out: each of
+  three independent reviews found a setup in which it could delete the only
+  copy of someone's work.
+
+### Known faults
+
+- A folder named like build output whose `.gitignore` is a symbolic link to a
+  file that says `*` is taken for build output, although git doesn't follow
+  such a link.
+- Without a known default branch (`refs/remotes/origin/HEAD`), `check` calls
+  merged work "not merged".
+- Once a helper's worktree is gone, the other branches it made count as
+  yours: `list` shows them only with `--all`, and `check` doesn't name them.
+- `check --helper` doesn't see unsaved files when the helper worked in
+  another helper's worktree.
+- **Gaps in the tests.** The last review planted 33 bugs of its own, and the
+  tests missed ten. The code is right in all ten, and two of them went with
+  the deleting part. For these eight no test would notice a later mistake:
+  - a server on this computer that can't be examined doesn't count
+  - "no end recorded" doesn't hide that a branch isn't merged
+  - only the server's own `HEAD` names its default branch
+  - `list --own` leaves out what another session's helper also made
+  - a branch this session made is named as such
+  - an unreadable record makes that session's other items unsafe
+  - `GH_REPO` in the environment is ignored
+  - a folder that belongs to another repository isn't judged
+
+### Evidence
+
+- **Tests:** 536 for `leftovers.py`, from 81 test functions, and 162
+  for the other helpers; all pass on Linux. They run on throwaway
+  repositories and a throwaway home directory. The macOS run is CI's.
+- **A dry run** of `list --all` on a working repository with 242 local
+  branches and 63 worktrees took 8 seconds and changed nothing. It called 51
+  branches `safe`, and plain git found the commit of each in the server's
+  default branch.
+- **Not run:** the evals. The three new ones for `cleanup` have not been run
+  on a model, and neither have the older ones for the two changed skills.
+  Their checks were only tried on hand-written answers.
+
 ## [v0.16.0] - 2026-11-11
 
 ### Added
@@ -1861,6 +1934,7 @@ harness.
 - An eval set per skill (`skills/*/evals/`) with seeded session transcripts,
   plus the harness that runs and grades it (`scripts/run_evals.py`, `scripts/grade.py`).
 
+[v0.17.0]: https://github.com/EONRaider/simplicity/compare/v0.16.0...v0.17.0
 [v0.16.0]: https://github.com/EONRaider/simplicity/compare/v0.15.1...v0.16.0
 [v0.15.1]: https://github.com/EONRaider/simplicity/compare/v0.15.0...v0.15.1
 [v0.15.0]: https://github.com/EONRaider/simplicity/compare/v0.14.0...v0.15.0

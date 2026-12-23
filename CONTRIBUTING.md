@@ -22,7 +22,7 @@ python3 -m pip install pytest ruff mypy
 Run the checks CI runs:
 
 ```bash
-pytest skills/rename-session/tests skills/promptfy/tests skills/shift-session/tests skills/call-it-a-day/tests -q
+pytest skills/rename-session/tests skills/promptfy/tests skills/shift-session/tests skills/call-it-a-day/tests skills/cleanup/tests -q
 ruff check skills/*/scripts skills/*/tests
 ruff format --check skills/*/scripts skills/*/tests
 mypy --strict skills/*/scripts/*.py skills/*/tests/*.py
@@ -58,7 +58,7 @@ claude plugin validate .
 
 ## Running the evals
 
-Each skill ships seeded session transcripts and expectations in `skills/<name>/evals/`: 97
+Each skill ships seeded session transcripts and expectations in `skills/<name>/evals/`: 100
 evals across the twelve skills. `cleanup` also ships a 20-query trigger set for its description
 (`skills/cleanup/evals/trigger_eval_set.json`), and the ten skills you can name mid-sentence
 ship a 10-query set each that checks they run when named and stay quiet when paraphrased.
@@ -66,7 +66,7 @@ ship a 10-query set each that checks they run when named and stay quiet when par
 To reproduce the benchmark in the CHANGELOG, run the commands below. Each run is a `claude -p`
 call, so it counts against your Claude plan's usage limits, or bills your API key if one is
 configured. Every eval runs with and without the skill on Haiku, Sonnet and Opus, so
-`--runs 5` (the smoke preset the CHANGELOG uses) is 2,910 runs. `--runs` defaults to 1 (582
+`--runs 5` (the smoke preset the CHANGELOG uses) is 3,000 runs. `--runs` defaults to 1 (600
 runs); `--skills`, `--models`, `--evals` and `--configs` narrow the set.
 
 ```bash
@@ -91,7 +91,7 @@ The `just-finish-it`, `cleanup`, `rename-session`, `promptfy`, `shift-session`,
 in for the repos and PRs. The model logs every command it would run as a JSON block, and the grader
 checks those blocks for order and safety. No real repository, PR or session is touched.
 
-The four Python helpers also have unit tests: the `pytest` command under [Setup](#setup).
+The five Python helpers also have unit tests: the `pytest` command under [Setup](#setup).
 They run against a throwaway home directory and cost nothing.
 
 ## Pull requests
