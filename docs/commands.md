@@ -147,6 +147,7 @@ Notes the session wrote stay only if a named next step reads them, if what they 
 - It asks about a worktree whose detached HEAD left commits that are kept nowhere else. Other commits that only the reflog holds, such as the version before an amend, a reset or a rebase, are not looked at. Neither is what a git filter strips from a file that git calls unchanged.
 - It deletes nothing on the server. `disk-cleanup` lists the branches there and may offer you one only when its commit is in the default branch or was the head of a merged pull request.
 - In your main checkout you work alongside Claude, so branches made there are always asked about.
+- The script needs git 2.31 or later and stops with a message on an older one. It doesn't see processes of other users on Linux, or a remote that reaches this same repository over ssh.
 - Helpers are recognized from records Claude Code keeps, in an undocumented format. If the format changes, their items are asked about instead of deleted.
 
 ### Settings
