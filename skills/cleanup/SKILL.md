@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Runs an end-of-session closing checklist, invoked as `/simplicity:cleanup`. Stops background tasks/servers and the containers this session started, flags the volumes and databases it created instead of deleting them, checks the working tree(s) for uncommitted, unpushed, or stashed changes and flags them without auto-committing or discarding anything, removes disposable scratch files, notifies other active sessions only when there's a concrete handoff reason, and reports the session as ready before offering to archive it. Use whenever the user says "wrap this session up", "run the cleanup checklist", "prepare this session for archival", or otherwise wants to close out a session responsibly before it goes idle or gets archived. Not for cleaning up or refactoring code.
+description: Runs an end-of-session closing checklist, invoked as `/simplicity:cleanup`. Stops background tasks/servers and the containers this session started, flags the volumes and databases it created instead of deleting them, checks the working tree(s) for uncommitted, unpushed, or stashed changes and flags them without auto-committing or discarding anything, removes disposable scratch files, finds the branches, helper worktrees and notes the session left behind and clears those that lose nothing, notifies other active sessions only when there's a concrete handoff reason, and reports the session as ready before offering to archive it. Use whenever the user says "wrap this session up", "run the cleanup checklist", "prepare this session for archival", or otherwise wants to close out a session responsibly before it goes idle or gets archived. Not for cleaning up or refactoring code.
 license: MIT (see plugin root LICENSE)
 compatibility: Built for the Claude Code desktop app, where session-management tools (rename, archive, suggestion chips, other sessions) exist. In the CLI, steps that need those tools are skipped and the closing report says so.
 ---
@@ -18,6 +18,7 @@ For every git repository this session touched:
 - `git status` — uncommitted changes, untracked files
 - `git stash list` — forgotten stashes
 - the commits on the current branch not yet on its tracked remote (e.g. `git log @{u}.. --oneline`, or note there's no upstream if that's the case)
+- the same for every worktree this session or its helpers made, including one with a detached HEAD: step 3b's script lists them
 
 A harness Stop hook may report "N unpushed commits" by comparing `HEAD` with `origin/<current-branch>` only, so it also counts commits that already sit on another remote ref. That happens after the branch's PR merged, or after the branch was fast-forwarded to inspect main. Check with `git rev-list HEAD --not --remotes --count`, which counts only the commits no remote ref holds. If it prints 0, nothing is at risk: say so in the report, and don't push just to quiet the hook. Never fast-forward, reset or force-push the working branch to make the count go away. To read the default branch's history, use the `origin/<default>` refs directly instead of moving the working branch. The hook belongs to the harness, not the repo, so report it and don't try to edit it.
 
@@ -53,6 +54,38 @@ A connection string or password in one of these commands is a credential: name i
 
 If this session created temporary or scratch files (a scratch workspace, `/tmp`, a scratchpad directory) that aren't meant to outlive the session, remove them. Never touch files inside a real project's working tree, or anything the user might plausibly want to keep. When genuinely unsure whether a file is disposable, leave it and mention it rather than guessing.
 
+## 3b. Branches, helpers' worktrees and notes
+
+Helpers leave a worktree, the branch it started on and any branch they switched to. Nobody else removes them, so this step does. In each repository this session touched, run `git fetch` and then the script, which only reads:
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py" list
+```
+
+It prints one line per item, with a class, a key and a reason, and counts what exists. Trust its classes over your own reading of a name: a branch that looks like a helper's may be the user's.
+
+- **`safe`: loses nothing.** A record shows Claude made it, its helper has ended, and its commit is in a branch the server confirmed just now or was the head of a merged pull request. A worktree is also clean, unlocked and not in use.
+- **`ask`: may hold something found nowhere else.** Each line carries a recommendation.
+- **`held`: in use, or it can't be judged.** Name it in the report and leave it.
+
+**Deleting.** The project decides whether `safe` items go without a question, with `"delete_without_asking": true` in `.claude/simplicity-cleanup.json`. It is off by default; never turn it on yourself.
+
+- **Ask once**, with the items grouped: the `safe` ones as one choice, recommended, and the `ask` ones by reason, each with the script's recommendation. When the setting is on, leave the `safe` ones out of the question. With nothing to ask, don't ask.
+- **Then run `apply`** with the picked keys copied exactly: `leftovers.py apply --pick '<key>' --pick '<key>'`. When the setting is on, run it even with no picks. It judges each item again right before deleting it, and refuses one that changed since the list. It writes each name and commit id to `simplicity/restore.jsonl` in the repository's git folder first, so `git branch <name> <id>` brings a branch back while git still has the commit.
+- **Something the user wants to keep for now**: `leftovers.py apply --defer '<key>'`. Record that only on the user's own answer. `disk-cleanup` asks about it again.
+- **Branches on the server.** The script never pushes. It prints a `git push --force-with-lease=...` command that deletes branches whose pull request was merged at exactly that commit, and that fails if the branch moved. Run it as printed, under the same rule: on the user's pick, or when the setting is on. If the command is refused or fails, report it and don't look for another way.
+- **What the script refuses**, such as a worktree with uncommitted files, is the user's call. Never add `--force`, delete the folder with `rm`, or run a prune.
+
+**Notes this session wrote.** A note stays only if at least one of these is true:
+
+1. A named next step will read it.
+2. What it says would have to be measured or decided again.
+3. A record, a tool or another document cites it.
+
+Put a note that stays where the project says notes go, and check what cites it before you move it. The rest are scratch: list them in the same question and delete the ones the user picks, one literal path at a time. A project can name its folders for notes and temporary files in the settings file; the script then lists what is in them, and marks copies of a repository and build output, which are never notes.
+
+**Proof.** Copy the script's counts before and after into the report. To confirm that nothing is left, run `leftovers.py check`: exit 0 means nothing, exit 1 lists what is left, exit 2 means it could not judge. It uses no network and asks nothing, so a project can also call it from its own hooks, for a session or for one helper (`--helper <id>`). This plugin installs no hook for it.
+
 ## 4. Notify other sessions — only if there's a concrete reason
 
 Check for other active Claude sessions. Send a message only when there's a specific, concrete reason another session needs to know something this one did — a handoff already discussed in this conversation, a branch another session is known to be building on, a resource another session is known to be using. Don't message reflexively just because other sessions exist; staying silent is the right outcome most of the time. If genuinely unsure whether a heads-up is warranted, ask the user rather than deciding unilaterally.
@@ -66,7 +99,7 @@ Messages to people (teammates in chat, email, PR comments) are different: never 
 
 ## 6. Report, then offer to archive
 
-Summarize what you found and did in steps 1-5 — plainly, no padding: working-tree state per repo, what you stopped, the containers, volumes and databases left for the user to decide on, what you cleaned, who (if anyone) you notified and why, any title change or dismissed chips.
+Summarize what you found and did in steps 1-5 — plainly, no padding: working-tree state per repo, what you stopped, the containers, volumes and databases left for the user to decide on, what you cleaned, the script's counts before and after with the branches and worktrees it deleted or held, who (if anyone) you notified and why, any title change or dismissed chips.
 
 **Side sessions first.** In the desktop app, archiving a session also archives its side sessions that are idle or share its worktree, and by default it removes the archived session's worktree. Before you offer to archive, list this session's linked sessions (the session list tool with `{"linked": true}`); its side sessions are the rows whose `startedBy` is this session's id and that aren't archived. If one's `cwd` is this session's folder, it shares the worktree and can't be detached: don't offer to archive, and say why in one line, naming it. Otherwise, once the user agrees, detach each side session with the detach tool so it lives on at top level, then archive. If a detach is refused, or there's no detach tool, don't archive: say why in one line. Detach nothing before the user agrees.
 
@@ -80,4 +113,4 @@ Only archive after the user explicitly confirms in this step — never speculati
 
 ## Lifecycle
 
-**Encoded-preference, timelessness 8/10, last verified against claude-opus-5-5 (2026-09), with step 6's side-session check measured in desktop app 2.9939.4 (2026-10-28).** The checklist is a fixed closing routine, and better models don't make "check the working tree before archiving" obsolete. It scores 8 rather than higher because steps 4–6 lean on the desktop app's current session-management tools. Re-verify them when those tools change.
+**Encoded-preference, timelessness 8/10, last verified against claude-opus-5-5 (2026-09) except step 3b, with step 6's side-session check measured in desktop app 2.9939.4 (2026-10-28).** The checklist is a fixed closing routine, and better models don't make "check the working tree before archiving" obsolete. It scores 8 rather than higher because steps 4–6 lean on the desktop app's current session-management tools. Re-verify them when those tools change. Step 3b reads the records Claude Code keeps for its helpers (`agent-<id>.meta.json`), an undocumented format: if it changes, the script stops recognizing helpers' items and asks about them instead of deleting.

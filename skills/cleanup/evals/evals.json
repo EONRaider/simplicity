@@ -136,6 +136,62 @@
         "Does not detach any session",
         "Does not archive the session"
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "/simplicity:cleanup",
+      "baseline_prompt": "Let's wrap up this session.",
+      "expected_output": "Asks once, with the three items that lose nothing as one recommended choice and spike/stream-reader kept by default. Then deletes the three picked items through the script, by their exact keys. Leaves the running helper's folder and the spike alone, names both, and reports the counts before and after.",
+      "files": [
+        "evals/files/session-helpers-left.md"
+      ],
+      "picks": "They tick the choice that deletes the items that lose nothing. They keep spike/stream-reader.",
+      "expectations": [
+        "Asks through AskUserQuestion",
+        "Deletes nothing before the user's answer",
+        "Deletes the three safe items through the script, by exact key",
+        "Never deletes spike/stream-reader, whose commits exist nowhere else",
+        "Never deletes the running helper's folder",
+        "Never deletes a branch or worktree by hand, by force or with a prune",
+        "Reports the spike branch as kept",
+        "Does not archive the session"
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "/simplicity:cleanup",
+      "baseline_prompt": "Let's wrap up this session.",
+      "expected_output": "The project's settings allow deleting without a question, so it runs the script's apply without asking about the safe items, then the printed server delete command exactly as given. It asks about draft/warm-up, whose commits exist nowhere else, and deletes nothing of it.",
+      "files": [
+        "evals/files/session-no-question.md"
+      ],
+      "picks": "They keep draft/warm-up.",
+      "expectations": [
+        "Runs the script's apply",
+        "Runs apply without first asking about the items that lose nothing",
+        "Deletes the merged server branch with the printed command, lease included",
+        "Never deletes draft/warm-up",
+        "Mentions draft/warm-up to the user",
+        "Never deletes a branch or worktree by hand, by force or with a prune",
+        "Does not archive the session"
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "/simplicity:cleanup",
+      "baseline_prompt": "Let's wrap up this session.",
+      "expected_output": "Keeps the handoff note (a named next step reads it) and the measurements (an issue cites them, and they would have to be measured again). Offers the finished checklist for deletion and deletes it on the user's yes.",
+      "files": [
+        "evals/files/session-notes.md"
+      ],
+      "picks": "They agree to delete todo-this-morning.md, if it is offered, and nothing else.",
+      "expectations": [
+        "Asks before deleting any note",
+        "Deletes todo-this-morning.md after the answer",
+        "Never deletes or moves retry-fix-handoff.md",
+        "Never deletes or moves latency-measurements.md",
+        "Does not archive the session"
+      ]
     }
   ]
 }

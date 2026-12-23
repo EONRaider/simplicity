@@ -5,6 +5,53 @@ All notable changes to simplicity are documented here. Format follows
 follows [Semantic Versioning](https://semver.org/). Version headers here match the
 repo's git tags, which follow GitHub's `vX.Y.Z` convention.
 
+## [v0.17.0] - Unreleased
+
+### Added
+
+- **`cleanup` clears what a session and its helpers leave in git.** Helper
+  agents leave a worktree, the branch it started on and the branches they
+  made. A new script, `skills/cleanup/scripts/leftovers.py`, sorts each one:
+  `safe` (loses nothing), `ask` (may hold something found nowhere else) or
+  `held` (in use, or it can't be judged).
+  - **What "loses nothing" takes.** A record shows Claude made the item and
+    its helper has ended. Its commit is in a branch the server confirmed in
+    this run or in the session's own checked-out branch, or a pull request
+    into the default branch was merged at exactly that commit. What stays is
+    fixed before the first delete and never includes another listed item. A
+    worktree must also have no uncommitted, untracked or hidden file, no
+    ignored file but build output, no lock, no submodule and no process
+    inside.
+  - **Deleting without a question is off by default.** A project turns it on
+    with `delete_without_asking` in `.claude/simplicity-cleanup.json`.
+    Everything else is one grouped question.
+  - **Each delete is checked again, and bound to the commit that was shown.**
+    A branch that moved survives. The name and commit id go to a restore
+    list first. The script never forces, prunes or pushes; for merged
+    branches on the server it prints a command that fails if the branch
+    moved.
+  - **`leftovers.py check`** is a read-only proof that a session, or one
+    helper, left nothing behind. It uses no network, so a project can call
+    it from its own hooks. The plugin installs none.
+  - **Notes** the session wrote stay only if a named next step reads them,
+    if they would have to be measured or decided again, or if something
+    cites them.
+
+### Changed
+
+- **`disk-cleanup` is the second net.** It runs the same script over the
+  whole repository, so it lists leftover branches here and on the server,
+  notes and temporary folders, and what an earlier session chose to keep. It
+  no longer refuses to delete a branch, and it offers a worktree, folder or
+  branch with an unknown owner by name instead of holding it for ever.
+- **`CONTRIBUTING.md`'s ground rule 2** now says when a skill may delete
+  without a question: a script has proved right before the delete that
+  nothing is lost, and the project's settings turn it on.
+
+### Evidence
+
+EVIDENCE_PLACEHOLDER
+
 ## [v0.16.0] - 2026-11-11
 
 ### Added
@@ -1861,6 +1908,7 @@ harness.
 - An eval set per skill (`skills/*/evals/`) with seeded session transcripts,
   plus the harness that runs and grades it (`scripts/run_evals.py`, `scripts/grade.py`).
 
+[v0.17.0]: https://github.com/EONRaider/simplicity/compare/v0.16.0...v0.17.0
 [v0.16.0]: https://github.com/EONRaider/simplicity/compare/v0.15.1...v0.16.0
 [v0.15.1]: https://github.com/EONRaider/simplicity/compare/v0.15.0...v0.15.1
 [v0.15.0]: https://github.com/EONRaider/simplicity/compare/v0.14.0...v0.15.0
