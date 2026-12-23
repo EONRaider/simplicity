@@ -1888,6 +1888,8 @@ def test_command_that_only_looks_changes_no_file(w: World, command: str) -> None
 
 # ---------- check: a session ----------
 
+HANDED = "handed to the session that started it"
+
 
 def bare_pick(text: str) -> bool:
     """Say whether a line tells to delete something with a plain pick."""
@@ -1933,9 +1935,8 @@ def test_check_says_what_each_item_is(template: Path, tmp_path: Path) -> None:
     for case, fits in CHECKED.items():
         assert fits(done.left[keys[case]]), f"{case}: {done.left[keys[case]]}"
         assert bare_pick(done.left[keys[case]]) == (fits is bare_pick), case
-        assert "commit or remove" not in done.left[keys[case]] or (
-            "--pick" not in done.left[keys[case]]
-        ), f"{case}: it can never be picked"
+        blocked = re.search("commit or remove|still running", done.left[keys[case]])
+        assert not blocked or "--pick" not in done.left[keys[case]], case
     whose = {case.partition(",")[0] for case, key in keys.items() if key in done.left}
     assert whose == {"mine", "session"}
     assert not re.search(r"git branch -[dD]|update-ref", done.text)
@@ -2257,7 +2258,7 @@ def test_check_prints_no_pick_for_a_branch_that_is_held(w: World) -> None:
     (w.admin(folder) / "rebase-merge" / "head-name").write_text("refs/heads/stacked\n")
     w.settings(temporary_prefixes=["tmp/"])
     left = w.run("check").left
-    assert not [key for key in keys if bare_pick(left.get(key, ""))]
+    assert not [key for key in keys if bare_pick(left[key]) or HANDED in left[key]]
 
 
 def test_unpushed_work_on_a_helpers_branch_is_not_hidden(w: World) -> None:
@@ -2268,7 +2269,6 @@ def test_unpushed_work_on_a_helpers_branch_is_not_hidden(w: World) -> None:
 # ---------- check: one helper ----------
 
 
-HANDED = "handed to the session that started it"
 HELPER_LEFT: dict[str, tuple[int, Change]] = {
     "nothing": (0, nothing),
     "commits-on-its-branch": (0, commit_more),
