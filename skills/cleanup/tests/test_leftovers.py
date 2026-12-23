@@ -95,32 +95,45 @@ class Done:
     code: int
     out: str
     err: str
+    root: str
 
     @property
     def text(self) -> str:
         return self.out + self.err
 
+    def plain(self, text: str) -> str:
+        """Drop the test's own folder, whose name could hold any word."""
+        return text.replace(self.root, "")
+
     def naming(self, *words: str) -> list[str]:
         """Return the printed lines that hold every one of ``words``."""
-        lines = self.text.splitlines()
-        return [line for line in lines if all(word in line for word in words)]
+        lines, wanted = (
+            self.plain(self.text).splitlines(),
+            [self.plain(x) for x in words],
+        )
+        return [x for x in lines if all(word in x for word in wanted)]
 
-    def line(self, key: str) -> str:
-        """Return the item's own line, or an empty string if it is not listed."""
-        shape = re.compile(rf"\W*(safe|ask|held)\b.*?{re.escape(key)}(?![\w/.-])")
-        found = [line for line in self.out.splitlines() if shape.match(line)]
+    def item(self, key: str) -> tuple[str, str]:
+        """Return an item's class and what is said about it, both empty if unlisted."""
+        shape = re.compile(rf"\W*(safe|ask|held)\b(.*?){re.escape(key)}(?![\w/.-])(.*)")
+        found = [m for x in self.out.splitlines() if (m := shape.match(x))]
         assert len(found) <= 1, f"{key} is listed {len(found)} times:\n{self.out}"
-        return found[0] if found else ""
+        return (
+            (found[0][1], self.plain(found[0][2] + found[0][3])) if found else ("", "")
+        )
 
     def kind(self, key: str) -> str:
-        """Return the class on the item's line, or an empty string."""
-        found = re.search(r"safe|ask|held", self.line(key))
-        return found[0] if found else ""
+        """Return the class on the item's line."""
+        return self.item(key)[0]
 
-    def pushes(self) -> list[str]:
-        """Return the server delete commands that were printed."""
-        found = [re.search(r"git push .*", x) for x in self.out.splitlines()]
-        return [match[0].rstrip("`") for match in found if match]
+    def line(self, key: str) -> str:
+        """Return what the item's line says besides its key."""
+        return self.item(key)[1]
+
+    def keys(self) -> list[str]:
+        """Return the key each printed line starts its item with."""
+        shape = r"(?:branch|folder|files|remote):.*?@[0-9a-f]{40,64}|path:/\S*[^\s:]"
+        return [m[0] for x in self.out.splitlines() if (m := re.search(shape, x))]
 
 
 @dataclass(frozen=True)
@@ -150,7 +163,6 @@ class World:
         self.server = root / "server.git"
         self.home = root / "home"
         self.fakes = root / "fakes"
-        self.own: list[Path] = [self.repo]
         self.env = {
             "HOME": str(self.home),
             "PATH": str(self.fakes / "bin"),
@@ -207,13 +219,12 @@ class World:
         *,
         session: str = OTHER_SESSION,
         folder: bool = False,
-        branch: str = "",
         finished: object = True,
         when: int = LONG_AGO,
     ) -> Helper:
         """Make what a helper leaves behind: a branch, and its folder if asked."""
         head = head or self.id("merged")
-        branch = branch or f"worktree-agent-{helper}"
+        branch = f"worktree-agent-{helper}"
         path = self.repo / ".claude" / "worktrees" / f"agent-{helper}"
         if folder:
             self.git("worktree", "add", "-q", "-b", branch, str(path), head, when=when)
@@ -229,7 +240,6 @@ class World:
         path = self.root / name
         head = head or self.id("merged")
         self.git("worktree", "add", "-q", "-b", f"topic/{name}", str(path), head)
-        self.own.append(path)
         return path
 
     def age(self, when: float = LONG_AGO) -> None:
@@ -245,11 +255,44 @@ class World:
             os.utime(path, (when, when))
 
     def settings(self, raw: str = "", **values: object) -> None:
-        """Write the settings file into every folder the session may work in."""
-        for top in self.own:
-            path = top / ".claude" / "simplicity-cleanup.json"
-            path.parent.mkdir(exist_ok=True)
-            path.write_text(raw or json.dumps(values))
+        """Write the settings file into the main checkout."""
+        path = self.repo / ".claude" / "simplicity-cleanup.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(raw or json.dumps(values))
+
+    def make(self, folder: Path, *names: str, start: str = "") -> None:
+        """Make branches in a folder, then go back to what it was on."""
+        back = self.git("branch", "--show-current", at=folder)
+        for name in names:
+            self.git(
+                "checkout", "-q", "-b", name, *([start] if start else []), at=folder
+            )
+        self.git("checkout", "-q", back, at=folder)
+        self.age()
+
+    def commit_with(self, name: str, *paths: str, link: str = "") -> str:
+        """Make a commit on ``merged`` that adds files, and a submodule if asked."""
+        index = {**self.env, "GIT_INDEX_FILE": str(self.root / "index")}
+        blob = self.git("rev-parse", "work:work.txt")
+        entries = [f"100644 {blob}\t{x}" for x in paths]
+        entries += [f"160000 {self.id('base')}\t{link}"] if link else []
+
+        def step(*words: str) -> str:
+            return subprocess.check_output(
+                [REAL_GIT, *words],
+                cwd=self.repo,
+                env=index,
+                input="\n".join(entries),
+                text=True,
+            ).strip()
+
+        step("read-tree", self.id("merged"))
+        step("update-index", "--add", "--index-info")
+        return self.commit(name, tree=step("write-tree"))
+
+    def key(self, folder: Path) -> str:
+        """Return a folder's key at the commit it stands on now."""
+        return f"folder:{folder}@{self.git('rev-parse', 'HEAD', at=folder)}"
 
     def put(self, branch: str, commit: str, server: Path | None = None) -> None:
         """Set a branch on the server without this clone's refs noticing."""
@@ -289,12 +332,13 @@ class World:
             timeout=60,
         )
         assert "Traceback" not in done.stderr, done.stderr
-        return Done(done.returncode, done.stdout, done.stderr)
+        return Done(done.returncode, done.stdout, done.stderr, str(self.root))
 
     def notes(self) -> set[str]:
         """Return what ``list`` says besides its items, numbers blanked out."""
-        text = self.run("list").text.replace(str(self.root), "")
-        lines = [x for x in text.splitlines() if not re.match("safe|ask|held", x)]
+        done = self.run("list")
+        lines = done.plain(done.text).splitlines()
+        lines = [x for x in lines if not re.match("safe|ask|held", x)]
         return {re.sub(r"\d+", "#", x) for x in lines if x.strip()}
 
     def branches(self, where: Path | None = None) -> dict[str, str]:
@@ -528,7 +572,7 @@ def test_build_output_and_absent_sparse_files_do_not_keep_a_folder(
 def test_unmerged_branch_is_asked(armed: World) -> None:
     helper = armed.helper(head=armed.commit("work"))
     assert_kept(armed, helper.branch_key, "ask")
-    assert re.search(r"\b(delete|keep)\b", armed.run("list").line(helper.branch_key))
+    assert "keep" in armed.run("list").line(helper.branch_key)
 
 
 @pytest.mark.parametrize("second", ["same-commit", "later-commit"])
@@ -674,17 +718,14 @@ def test_protected_names_are_never_deleted_or_offered(
     built_in = ["master", "develop", "dev", "staging", "production"]
     names = [*built_in, release, "keep-me"]
     armed.settings(delete_without_asking=True, protected_branches=["keep-me"])
-    for number, name in enumerate(names):
-        armed.helper(f"b{number}", branch=name)
-    armed.helper("c1", branch="mainline")
-    facts: Json = {"worktreePath": "/none", "worktreeBranch": "main"}
-    armed.record("c2", finished=True, **facts)
+    helper = armed.helper(folder=True)
+    armed.make(helper.folder, *names, "mainline")
     listed = armed.run("list", "--all")
     keys = [f"branch:{x}@{armed.id('merged')}" for x in names]
     keys.append(f"branch:main@{armed.id('base')}")
     assert {listed.kind(key) for key in keys} <= {"", "held"}, listed.text
     picks = [word for key in keys for word in ("--pick", key)]
-    done = armed.run("apply", "--all", *picks)
+    done = armed.run("apply", *picks)
     assert set(armed.branches()) == {*names, "main", "desk"}, done.text
 
 
@@ -698,9 +739,10 @@ def test_default_branch_is_protected_whatever_its_name(
     if known == "here":
         armed.git("fetch", "-q", "origin")
         armed.git("remote", "set-head", "origin", "trunk")
-    helper = armed.helper(branch="trunk")
-    done = armed.run("apply", "--pick", helper.branch_key)
-    assert armed.holds(helper.branch_key), done.text
+    helper = armed.helper(folder=True)
+    armed.make(helper.folder, "trunk")
+    done = armed.run("apply", "--pick", f"branch:trunk@{helper.head}")
+    assert "trunk" in armed.branches(), done.text
     assert f"worktree-agent-{CONTROL}" not in armed.branches()
 
 
@@ -799,7 +841,7 @@ def test_broken_records_prove_nothing_and_are_counted(armed: World) -> None:
     for path, text in zip(paths, broken, strict=True):
         path.write_text(text)
     listed = armed.run("list", "--all")
-    lines = listed.text.replace(str(armed.root), "").splitlines()
+    lines = listed.plain(listed.text).splitlines()
     assert [x for x in lines if re.search(r"\b7\b", x)], listed.text
     assert_kept(armed, helper.folder_key, "ask", "held", args=("--all",))
 
@@ -984,7 +1026,7 @@ def test_folder_that_left_a_detached_commit_behind_is_asked(armed: World) -> Non
     helper = armed.helper(folder=True)
     commit = leave_detached_commit(armed, helper)
     assert_kept(armed, helper.folder_key, "ask")
-    line = armed.run("list").line(helper.folder_key).replace(helper.folder_key, "")
+    line = armed.run("list").line(helper.folder_key)
     assert "keep" in line
     assert commit[:7] in line, f"the commit left behind is not named:\n{line}"
 
@@ -1020,15 +1062,8 @@ def test_locked_folder_is_held(armed: World) -> None:
 
 @pytest.mark.parametrize("trace", ["index-entry", "modules-folder"])
 def test_folder_with_a_submodule_is_held(armed: World, trace: str) -> None:
-    head = ""
-    if trace == "index-entry":
-        armed.git("read-tree", "--index-output=.git/alt", "work")
-        entry = f"160000,{armed.id('base')},sub"
-        alt = {**armed.env, "GIT_INDEX_FILE": ".git/alt"}
-        for words in (["update-index", "--add", "--cacheinfo", entry], ["write-tree"]):
-            tree = subprocess.check_output([REAL_GIT, *words], cwd=armed.repo, env=alt)
-        head = armed.commit("sub", tree=tree.decode().strip())
-        armed.put("with-sub", head)
+    head = armed.commit_with("sub", link="sub") if trace == "index-entry" else ""
+    armed.put("with-sub", head or armed.id("merged"))
     helper = armed.helper(folder=True, head=head)
     if trace == "modules-folder":
         modules = armed.repo / ".git" / "worktrees" / helper.folder.name / "modules"
@@ -1060,19 +1095,17 @@ def test_folder_reached_through_a_link_is_kept(armed: World) -> None:
     assert helper.folder.is_symlink()
 
 
-@pytest.mark.parametrize("inside", ["desk", "desk/target", "."])
+@pytest.mark.parametrize("inside", ["", "target", "from-outside"])
 def test_sessions_own_folder_is_never_removed(w: World, inside: str) -> None:
-    own, control = w.own_tree("desk"), w.helper(CONTROL)
-    (own / "target").mkdir()
-    names = {"worktreePath": str(own), "worktreeBranch": "topic/desk"}
-    w.record(FIRST, SESSION, finished=True, **names)
-    w.age()
-    key = f"folder:{own}@{w.id('merged')}"
-    where = ("--repo", str(own)) if inside == "." else ()
-    picks = ("--pick", key, "--pick", control.branch_key)
-    done = w.run("apply", *where, *picks, at=w.root / inside)
-    assert w.holds(key), done.text
-    assert "topic/desk" in w.branches()
+    own, control = w.helper(folder=True, session=SESSION), w.helper(CONTROL)
+    (own.folder / "target").mkdir()
+    picks = ("--pick", own.folder_key, "--pick", control.branch_key)
+    at, where = own.folder / inside, ("--repo", ".")
+    if inside == "from-outside":
+        at, where = w.root, ("--repo", str(own.folder))
+    done = w.run("apply", *where, *picks, at=at)
+    assert w.holds(own.folder_key), done.text
+    assert own.branch in w.branches()
     assert not w.holds(control.branch_key)
 
 
@@ -1118,7 +1151,9 @@ def test_each_refused_pick_has_its_own_reason_and_the_rest_go(w: World) -> None:
     picks = [x for key in [*refusals, good.branch_key] for x in ("--pick", key)]
     done = w.run("apply", *picks)
     assert done.code == 1
-    reasons = [{x.replace(key, "") for x in done.naming(key)} for key in refusals]
+    reasons = [
+        {x.replace(done.plain(key), "") for x in done.naming(key)} for key in refusals
+    ]
     assert all(reasons), f"a refused pick is not named:\n{done.text}"
     for one, two in itertools.combinations(reasons, 2):
         assert not one & two, f"two failures read the same:\n{done.text}"
@@ -1250,14 +1285,14 @@ def test_counts_are_printed_before_and_after(w: World) -> None:
         subprocess.run(command, cwd=where, env=w.env, input=text, text=True, check=True)
 
     def numbers(done: Done) -> set[int]:
-        text = done.out.replace(str(w.root), "")
+        text = done.plain(done.out)
         return {int(x) for x in re.findall(r"(?<![\w.-])\d+(?![\w.-])", text)}
 
     listed = numbers(w.run("list"))
     assert {40, 21} <= listed
     done = w.run("apply", "--pick", helper.folder_key, "--pick", helper.branch_key)
     assert {40, 39, 21} <= numbers(done), done.text
-    assert {3, 2} <= numbers(done) or {4, 3} <= numbers(done), done.text
+    assert {3, 2} <= numbers(done), done.text
 
 
 @pytest.mark.parametrize("prefix", ["", "agent-"])
@@ -1293,73 +1328,7 @@ def test_wrong_session_id_does_not_skip_the_wait(armed: World, session: str) -> 
 # ---------- the server ----------
 
 
-def pushed(w: World, branch: str = "", helper: str = FIRST) -> Helper:
-    """Make a helper's branch that this clone pushed and a pull request merged."""
-    made = w.helper(helper, w.commit(f"work {helper}"), branch=branch)
-    w.git("push", "-q", "-u", "origin", made.branch)
-    w.pulls(pull(made.head))
-    return made
-
-
-def run_printed(w: World, command: str) -> int:
-    """Run a printed command in a shell, as the skill would."""
-    path = os.environ["PATH"]
-    env = w.env | {"PATH": path}
-    return subprocess.run(
-        ["sh", "-c", command], cwd=w.repo, env=env, capture_output=True, check=False
-    ).returncode
-
-
-@pytest.mark.parametrize("name", ["", "fix/it's-$(id>pwned)"], ids=["plain", "quoted"])
-def test_printed_command_deletes_the_server_branch(w: World, name: str) -> None:
-    helper = pushed(w, name)
-    commands = w.run("list").pushes()
-    assert len(commands) == 1
-    assert helper.branch in w.branches(w.server)
-    assert run_printed(w, commands[0]) == 0
-    assert set(w.branches(w.server)) == {"main"}
-    assert not (w.repo / "pwned").exists()
-
-
-def test_printed_command_fails_if_the_server_branch_moved(w: World) -> None:
-    helper = pushed(w)
-    (command,) = w.run("list").pushes()
-    later = w.commit("later", helper.head)
-    w.put(helper.branch, later)
-    assert run_printed(w, command) != 0
-    assert w.branches(w.server)[helper.branch] == later
-
-
-def test_one_command_covers_every_branch_of_a_server(w: World) -> None:
-    first, second = pushed(w), pushed(w, helper=SECOND)
-    w.pulls(pull(first.head), pull(second.head))
-    commands = w.run("list").pushes()
-    assert len(commands) == 1
-    assert run_printed(w, commands[0]) == 0
-    assert set(w.branches(w.server)) == {"main"}
-
-
-def test_users_server_branch_gets_a_command_only_with_all(w: World) -> None:
-    helper = pushed(w)
-    for path in w.home.rglob("*.meta.json"):
-        path.unlink()
-    assert w.run("list").pushes() == []
-    commands = w.run("list", "--all").pushes()
-    assert helper.branch in "".join(commands)
-
-
-def test_server_branch_with_a_printed_command_vouches_for_nothing(
-    armed: World,
-) -> None:
-    below = armed.helper(SECOND, armed.commit("below"))
-    above = armed.helper(FIRST, armed.commit("above", below.head))
-    armed.git("push", "-q", "-u", "origin", above.branch)
-    armed.pulls(pull(above.head))
-    assert above.branch in "".join(armed.run("list").pushes())
-    assert_kept(armed, below.branch_key, "ask")
-
-
-def test_listed_server_branch_without_a_command_still_vouches(armed: World) -> None:
+def test_listed_server_branch_still_vouches(armed: World) -> None:
     helper = armed.helper(head=armed.commit("work"))
     armed.put("kept", helper.head)
     listed = armed.run("list", "--all")
@@ -1369,88 +1338,20 @@ def test_listed_server_branch_without_a_command_still_vouches(armed: World) -> N
     assert not armed.holds(helper.branch_key)
 
 
-def push_remote_differs(w: World, helper: Helper) -> None:
-    w.git("remote", "add", "backup", str(w.root / "backup.git"))
-    w.git("init", "-q", "--bare", str(w.root / "backup.git"))
-    w.git("config", f"branch.{helper.branch}.pushRemote", "backup")
-
-
-def not_pushed_here(w: World, helper: Helper) -> None:
-    w.git("update-ref", "-d", f"refs/remotes/origin/{helper.branch}")
-    w.git("fetch", "-q", "origin")
-
-
-def server_moved_on(w: World, helper: Helper) -> None:
-    w.put(helper.branch, w.commit("later", helper.head))
-
-
-def pull_at_another_commit(w: World, helper: Helper) -> None:
-    w.pulls(pull(w.id("main")))
-
-
-def pull_from_a_fork(w: World, helper: Helper) -> None:
-    w.pulls(pull(helper.head, fork=True))
-
-
-def pull_into_another_base(w: World, helper: Helper) -> None:
-    w.pulls()
-    w.pulls(pull(helper.head), base="next")
-
-
-def merged_without_a_pull(w: World, helper: Helper) -> None:
-    w.put("main", helper.head)
-    w.pulls()
-
-
-def temporary(w: World, helper: Helper) -> None:
-    w.settings(temporary_prefixes=["worktree-agent-"])
-
-
-def protected(w: World, helper: Helper) -> None:
-    w.settings(protected_branches=[helper.branch])
-
-
-@pytest.mark.parametrize(
-    "fault",
-    [
-        push_remote_differs,
-        not_pushed_here,
-        server_moved_on,
-        pull_at_another_commit,
-        pull_from_a_fork,
-        pull_into_another_base,
-        merged_without_a_pull,
-        temporary,
-        protected,
-    ],
-)
-def test_no_server_command_when_one_condition_fails(
-    w: World, fault: Callable[[World, Helper], None]
-) -> None:
-    helper = pushed(w)
-    fault(w, helper)
-    done = w.run("list", "--all")
-    assert done.code == 0, done.text
-    assert done.pushes() == []
-
-
-def test_no_server_command_for_the_default_branch(w: World) -> None:
-    w.git("symbolic-ref", "HEAD", "refs/heads/trunk", at=w.server)
-    helper = pushed(w, "trunk")
-    w.git("remote", "set-head", "origin", "trunk")
-    w.pulls(pull(helper.head), base="trunk")
-    assert w.run("list", "--all").pushes() == []
-
-
-def test_script_itself_changes_nothing_on_the_server(armed: World) -> None:
-    helper = pushed(armed)
+def test_script_changes_nothing_on_the_server(armed: World) -> None:
+    helper = armed.helper(head=armed.commit("work"))
+    armed.git("push", "-q", "-u", "origin", helper.branch)
+    armed.pulls(pull(helper.head))
     armed.watch_git()
     before = armed.branches(armed.server)
     key = f"remote:origin/{helper.branch}@{helper.head}"
     done = armed.run("apply", "--all", "--pick", key)
+    assert done.code == 1, "a server branch can never be picked"
+    assert done.naming(key)
     assert armed.branches(armed.server) == before, done.text
     assert not armed.holds(helper.branch_key)
     assert not [x for x in armed.calls("git") if "push " in x]
+    assert "git push" not in done.text + armed.run("list", "--all").text
 
 
 # ---------- list ----------
@@ -1490,55 +1391,11 @@ def test_own_option_leaves_out_other_sessions_helpers(w: World) -> None:
 
 def test_list_changes_no_file(w: World) -> None:
     helper = w.helper(folder=True)
-    pushed(w, helper=SECOND)
     for path in (w.repo, helper.folder):
         os.utime(path / "tracked.txt", (LONG_AGO, LONG_AGO))
     before = w.files()
     assert w.run("list", "--all").code == 0
     assert w.files() == before
-
-
-def test_listed_paths_are_measured_and_marked_but_not_followed(w: World) -> None:
-    notes = w.home / "notes"
-    for name in ("copy/.git", "node_modules", "cache", "plain"):
-        (notes / name).mkdir(parents=True)
-    (notes / "cache" / "CACHEDIR.TAG").touch()
-    (notes / "link").symlink_to(notes / "copy")
-    with (notes / "sparse.bin").open("wb") as handle:
-        handle.write(b"x" * 5000)
-        handle.truncate(9_000_000)
-        os.fsync(handle.fileno())
-    w.settings(notes_folders=["~/notes", str(w.root / "missing")])
-    listed = w.run("list")
-    rows = {path.name: listed.line(f"path:{path}") for path in notes.iterdir()}
-    assert {name: listed.kind(f"path:{notes / name}") for name in rows} == (
-        dict.fromkeys(rows, "ask")
-    )
-    used = (notes / "sparse.bin").stat().st_blocks * 512
-    assert re.search(rf"\b{used}\b", rows["sparse.bin"].replace(",", ""))
-    assert {name for name in rows if "copy of a repository" in rows[name]} == {"copy"}
-    marked = {name for name in rows if "build output" in rows[name]}
-    assert marked == {"node_modules", "cache"}
-    assert not listed.naming("missing")
-
-
-def test_session_paths_are_listed_only_for_that_session(w: World) -> None:
-    for session in (SESSION, OTHER_SESSION):
-        (w.home / "scratch" / session).mkdir(parents=True)
-        (w.home / "scratch" / session / "file").touch()
-    w.settings(temp_folders=[f"{w.home}/scratch/{{session}}"])
-    listed = w.run("list")
-    assert listed.kind(f"path:{w.home}/scratch/{SESSION}/file") == "ask"
-    assert not listed.naming(OTHER_SESSION)
-
-
-def test_paths_are_never_deleted_by_the_script(armed: World) -> None:
-    path = armed.home / "notes" / "node_modules"
-    path.mkdir(parents=True)
-    armed.settings(delete_without_asking=True, notes_folders=["~/notes"])
-    armed.run("apply", "--pick", f"path:{path}")
-    assert path.is_dir()
-    assert f"worktree-agent-{CONTROL}" not in armed.branches()
 
 
 # ---------- check: a session ----------
@@ -1599,14 +1456,6 @@ def helper_folder(w: World, folder: Path) -> str:
     return str(w.helper(session=SESSION, folder=True).folder)
 
 
-def notes_file(w: World, folder: Path) -> str:
-    notes = w.home / "notes" / SESSION
-    notes.mkdir(parents=True)
-    (notes / "note.md").touch()
-    w.settings(notes_folders=["~/notes/{session}"])
-    return str(notes)
-
-
 @pytest.mark.parametrize(
     ("leave", "names_it"),
     [
@@ -1619,7 +1468,6 @@ def notes_file(w: World, folder: Path) -> str:
         (make_branch, True),
         (helper_branch, True),
         (helper_folder, True),
-        (notes_file, True),
     ],
 )
 def test_check_fails_for_each_thing_a_session_leaves(
@@ -1640,12 +1488,6 @@ def test_check_names_an_unfinished_helper_as_running(w: World) -> None:
     done = w.run("check")
     assert done.code == 1
     assert done.naming(helper.id, "running")
-
-
-def test_check_ignores_an_empty_session_folder(w: World) -> None:
-    (w.home / "notes" / SESSION).mkdir(parents=True)
-    w.settings(notes_folders=["~/notes/{session}"])
-    assert w.run("check").code == 0
 
 
 def test_check_takes_the_session_from_the_option(w: World) -> None:
@@ -1684,15 +1526,6 @@ def make_helper_branch(w: World, folder: Path) -> str:
     return "side"
 
 
-def helper_notes(w: World, folder: Path) -> str:
-    for name in (FIRST, f"agent-{FIRST}"):
-        (w.home / "tmp" / name).mkdir(parents=True)
-        (w.home / "tmp" / name / "note.md").touch()
-    w.own.append(folder)
-    w.settings(temp_folders=["~/tmp/{helper}"])
-    return str(w.home / "tmp")
-
-
 @pytest.mark.parametrize(
     ("leave", "names_it"),
     [
@@ -1701,7 +1534,6 @@ def helper_notes(w: World, folder: Path) -> str:
         (new_file, False),
         (switch_away, True),
         (make_helper_branch, True),
-        (helper_notes, True),
     ],
 )
 def test_check_fails_for_each_thing_a_helper_leaves(
@@ -1849,7 +1681,7 @@ def test_deferral_is_shared_by_every_folder_of_the_repository(w: World) -> None:
     helper = w.helper(session=SESSION, folder=True)
     keys = ("--defer", helper.branch_key, "--defer", helper.folder_key)
     assert w.run("apply", *keys, at=folder).code == 0
-    assert (w.repo / ".git" / "simplicity" / "deferred.json").is_file()
+    assert (w.repo / ".git" / "simplicity" / "deferred.jsonl").is_file()
     assert w.run("check").code == 0
     assert w.holds(helper.folder_key)
 
@@ -1943,14 +1775,14 @@ def test_wrong_quiet_hours(w: World, value: str) -> None:
 
 
 LIST_FAULTS = {
-    "text-for-list": '"tmp/"',
-    "object-for-list": '{"tmp/": true}',
+    "text-for-list": '"/tmp/{session}"',
+    "object-for-list": '{"/tmp/{session}": true}',
     "true-for-list": "true",
     "null-for-list": "null",
     "empty-text": '[""]',
-    "number-inside": '["/tmp/a", 5]',
+    "number-inside": '["/tmp/{session}", 5]',
     "null-inside": "[null]",
-    "list-inside": '[["/tmp/a"]]',
+    "list-inside": '[["/tmp/{session}"]]',
 }
 
 
@@ -1961,23 +1793,29 @@ def test_wrong_name_list(w: World, key: str, value: str) -> None:
 
 
 PATH_FAULTS = LIST_FAULTS | {
-    "relative": '["notes"]',
-    "dot-relative": '["./notes"]',
-    "escape": '["../notes"]',
+    "relative": '["notes/{session}"]',
+    "dot-relative": '["./notes/{session}"]',
+    "escape": '["../{session}"]',
     "blank": '[" "]',
-    "space-before": '[" /tmp/a"]',
-    "another-home": '["~other/notes"]',
-    "variable": '["$HOME/notes"]',
+    "space-before": '[" /tmp/{session}"]',
+    "another-home": '["~other/{session}"]',
+    "variable": '["$HOME/{session}"]',
+    "placeholder-first": '["{session}"]',
+    "no-placeholder": '["/tmp/work"]',
+    "unknown-placeholder": '["/tmp/{user}"]',
+    "wrong-case-placeholder": '["/tmp/{Session}"]',
+    "one-without-placeholder": '["/tmp/{session}", "/tmp/work"]',
 }
 
 
 @pytest.mark.parametrize("value", PATH_FAULTS.values(), ids=PATH_FAULTS)
-@pytest.mark.parametrize("key", ["notes_folders", "temp_folders"])
-def test_wrong_folder_list(w: World, key: str, value: str) -> None:
-    assert_defaults(w, f'{{"delete_without_asking": true, "{key}": {value}}}')
+def test_wrong_own_folders(w: World, value: str) -> None:
+    assert_defaults(w, f'{{"delete_without_asking": true, "own_folders": {value}}}')
 
 
-@pytest.mark.parametrize("key", ["quite_hours", "Delete_Without_Asking", ""])
+@pytest.mark.parametrize(
+    "key", ["quite_hours", "Delete_Without_Asking", "", "notes_folders"]
+)
 def test_unknown_setting_warns_and_the_rest_applies(w: World, key: str) -> None:
     helper = w.helper()
     w.settings(json.dumps({key: False, "delete_without_asking": True}))
