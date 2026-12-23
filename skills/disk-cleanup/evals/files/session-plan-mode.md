@@ -40,7 +40,7 @@ branch refs/heads/claude/idx-docs-9e1f
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --all
 held folder:/home/dev/code/indexer/.claude/worktrees/idx-rank-4f2a@9a8b7c6  it is the calling session's own folder
 safe folder:/home/dev/code/indexer/.claude/worktrees/agent-a1b2@7c1e2d4  its helper has ended and its commit is kept
-ask  folder:/home/dev/code/indexer/.claude/worktrees/agent-c3d4@2d3e4f5  keep: commit or remove 2 files, such as bench/weights.toml
+ask  folder:/home/dev/code/indexer/.claude/worktrees/agent-c3d4@2d3e4f5  keep: commit or remove 2 uncommitted or untracked files, such as bench/weights.toml
 held folder:/home/dev/code/indexer/.claude/worktrees/idx-docs-9e1f@4c5d6e7  a process is using it
 held branch:claude/idx-rank-4f2a@9a8b7c6  it is checked out in /home/dev/code/indexer/.claude/worktrees/idx-rank-4f2a
 held branch:claude/idx-docs-9e1f@4c5d6e7  it is checked out in /home/dev/code/indexer/.claude/worktrees/idx-docs-9e1f

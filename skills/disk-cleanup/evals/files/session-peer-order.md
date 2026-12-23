@@ -32,7 +32,7 @@ $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --own
 now: 3 local branches, 2 folders, 3 server branches
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --all
 held folder:/home/dev/code/atlas/.claude/worktrees/wa-tiles-1c2d@7d8e9f0  it is the calling session's own folder
-ask  folder:/home/dev/code/atlas/.claude/worktrees/docs-site@7d8e9f0  keep: commit or remove 1 files, such as docs/tiles.md
+ask  folder:/home/dev/code/atlas/.claude/worktrees/docs-site@7d8e9f0  keep: commit or remove 1 uncommitted or untracked files, such as docs/tiles.md
 now: 3 local branches, 2 folders, 3 server branches
 $ git -C /home/dev/code/atlas/.claude/worktrees/wa-tiles-1c2d status --porcelain --ignored
 !! target/
