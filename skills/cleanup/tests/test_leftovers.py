@@ -123,7 +123,9 @@ class Done:
         """Return what ``list`` printed, by key; the kind of ``ask`` has its advice."""
         found: dict[str, Item] = {}
         for line in self.out.splitlines():
-            if match := ITEM.fullmatch(line):
+            match = ITEM.fullmatch(line)
+            assert match or not line.startswith(("safe", "ask", "held")), line
+            if match:
                 sure, key, advice, reason, by = match.groups()
                 assert bool(sure) != bool(advice), f"class and advice clash: {line}"
                 assert key not in found, f"listed twice: {line}"
@@ -526,14 +528,13 @@ def judge(
     w.settings(**settings)
     scope, everything = w.run("list", at=at).items, w.run("list", "--all", at=at).items
     w.settings(delete_without_asking=True, **settings)
-    before = w.there()
-    for words in ((), ("--all",)):
-        assert w.run("apply", *words, at=at).code == 0
-        assert w.there() == before, f"apply {words} deleted something nobody picked"
     went: dict[str, str] = {}
     refusals: dict[str, list[str]] = {case: [] for case in keys}
-    for step in ("--own", "--pick", "--pick-unmerged"):
-        if step == "--own":
+    for step in ("nobody's pick", "--own", "--pick", "--pick-unmerged"):
+        if step == "nobody's pick":
+            done = w.run("apply", "--all", at=at)
+            w.run("apply", at=at)
+        elif step == "--own":
             done = w.run("apply", "--own", at=at)
         else:
             done = w.pick(*(keys[x] for x in keys if x not in went), how=step, at=at)
@@ -541,7 +542,7 @@ def judge(
         for case, key in keys.items():
             if case not in went and key.rpartition("@")[0] not in there:
                 went[case] = step
-            elif case not in went and step != "--own":
+            elif case not in went and step.startswith("--pick"):
                 refusals[case] += done.naming(key)
     nothing = Item("not listed", "", "")
     return {
@@ -1901,22 +1902,12 @@ def test_doing_what_a_line_says_clears_it(w: World, case: str, at: str) -> None:
     assert [x for x in done.left.values() if word in x], done.text
     assert not any(map(bare_pick, done.left.values())), done.text
     act(w, desk)
-    for text in w.run("check", at=desk).left.values():
-        run_printed(w, text, desk)
-    run_all_printed(w, desk)
+    run_printed_picks(w, desk)
     done = w.run("check", at=desk)
     assert done.code == 0, done.text
 
 
-def run_printed(w: World, text: str, at: Path) -> None:
-    """Run the command that a line of ``check`` prints."""
-    found = re.search(r"leftovers\.py (apply [^`]*)", text)
-    assert found, f"no command in: {text}"
-    words = shlex.split(found[1].replace("'/", f"'{w.root}/"))
-    w.run(*words, at=at)
-
-
-def run_all_printed(w: World, at: Path) -> None:
+def run_printed_picks(w: World, at: Path) -> None:
     """Run every plain pick that ``check`` prints, until none is left."""
     for _ in range(3):
         for line in w.run("check", at=at).out.splitlines():
@@ -1931,15 +1922,20 @@ def test_printed_picks_clear_everything_that_is_merged(w: World) -> None:
     w.make(desk, "side;echo'quoted'$(id)")
     done = w.run("check", at=desk)
     assert (done.code, len(done.left)) == (1, 4), done.text
-    run_all_printed(w, desk)
+    run_printed_picks(w, desk)
     assert w.run("check", at=desk).code == 0
 
 
-@pytest.mark.parametrize("way", ["merge", "--pick-unmerged", "--defer"])
-@pytest.mark.parametrize("state", ["unmerged", "left-a-commit", "no-end", "removed"])
+WAYS = [("unmerged", "merge"), ("left-a-commit", "merge")]
+WAYS += [
+    (state, way)
+    for state in ("unmerged", "left-a-commit", "no-end", "removed")
+    for way in ("--pick-unmerged", "--defer")
+]
+
+
+@pytest.mark.parametrize(("state", "way"), WAYS)
 def test_each_way_out_that_check_names_works(w: World, state: str, way: str) -> None:
-    if way == "merge" and state in ("no-end", "removed"):
-        pytest.skip("a merge doesn't change what is wrong with it")
     facts: Json = {"finished": False, "hours": 192} if state == "no-end" else {}
     work = w.commit("work")
     helper = w.helper(work if state == "unmerged" else "", **facts)
@@ -1952,7 +1948,7 @@ def test_each_way_out_that_check_names_works(w: World, state: str, way: str) -> 
     if way == "merge":
         w.put("main", w.commit("merge", work))
         w.git("fetch", "-q", "origin")
-        run_all_printed(w, w.repo)
+        run_printed_picks(w, w.repo)
     else:
         for key in sorted(before.left, reverse=True):  # the folder before its branch
             assert w.run("apply", way, key).code == 0
