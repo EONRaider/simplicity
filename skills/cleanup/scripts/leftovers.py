@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""List, delete and check the branches and folders Claude's work leaves behind.
+"""List and check the branches and folders that Claude's work leaves behind.
 
-``list`` and ``check`` change nothing, and ``check`` uses no network. ``apply``
-deletes picked items and, with ``--own`` and the project's setting, what the
-calling session's own helpers left and loses nothing. Nothing is ever pushed,
-forced or pruned.
+This script deletes nothing. ``list`` and ``check`` change no file at all, and
+``check`` uses no network. ``apply --defer`` only writes down what the user decided
+to keep for now.
 
-Exit codes: ``list`` and ``apply`` return 0 when done, 1 when an action failed or
-a key was refused, 2 when they could not run. ``check`` returns 0 when nothing is
+Exit codes: ``list`` and ``apply`` return 0 when done, 1 when a key was
+refused or could not be recorded, 2 when they could not run. ``check`` returns 0 when nothing is
 left, 1 when something is, 2 when it could not judge.
 
 Needs git 2.31 or later. Not looked at: commits that only a reflog holds after an
@@ -24,7 +23,6 @@ import json
 import math
 import os
 import re
-import shlex
 import subprocess
 import sys
 import time
@@ -38,7 +36,6 @@ from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 DEFAULTS: dict[str, Any] = {
-    "delete_without_asking": False,
     "quiet_hours": 24,
     "temporary_prefixes": [],
     "protected_branches": [],
@@ -70,11 +67,6 @@ NO_END_HOURS = 7 * 24
 HANDED = "handed to the session that started it"
 # What ``list`` puts before the reason; any other kind gets ``keep``.
 ADVICE = {"safe": "", "held": "", "delete": "delete: "}
-FLAGS = ("--pick", "--pick-unmerged", "--defer")
-# What each way of deleting takes, by the kind of verdict.
-UNASKED = frozenset({"safe"})
-PICKED = UNASKED | {"delete"}
-PICKED_UNMERGED = PICKED | {"keep", "unmerged"}
 LATER = "or keep it for now with `leftovers.py apply --defer` and this key"
 UNMERGED = "not merged, no branch that will be kept has this commit"
 # Variables that would point git at another repository, index or history.
@@ -176,16 +168,15 @@ class State:
 
 
 class Verdict(NamedTuple):
-    """What an item is, why, and which commits would go with it.
+    """What an item is, and why.
 
     The kinds are ``safe``, ``delete`` (kept elsewhere, but not a helper's),
-    ``unmerged`` and ``keep`` (only ``--pick-unmerged`` takes these), and ``never``
-    and ``held``, which no pick takes.
+    ``unmerged`` and ``keep``, ``never`` (it has to be put in order first) and
+    ``held`` (in use, spared or not to be judged).
     """
 
     kind: str
     reason: str
-    left: tuple[str, ...] = ()
 
 
 def or_held(judge: Callable[..., Verdict], *args: object, **more: object) -> Verdict:
@@ -273,8 +264,6 @@ def read_object(path: Path) -> dict[str, Any]:
 
 def fits(key: str, value: object) -> bool:
     """Say whether a setting has a value of the right kind."""
-    if key == "delete_without_asking":
-        return isinstance(value, bool)
     if key == "quiet_hours":
         return type(value) is int and 0 <= value <= 8760
     if not isinstance(value, list):
@@ -378,22 +367,26 @@ def read_records(
     return records, unread
 
 
-def read_lines(path: Path, **kinds: type) -> tuple[list[dict[str, Any]], str]:
-    """Return a file's lines that have these values, and what is wrong with others."""
+def read_deferred(path: Path) -> dict[str, str]:
+    """Return the deferred keys, each with the session that deferred it."""
     try:
         lines = [x for x in path.read_bytes().split(b"\n") if x]
     except FileNotFoundError:
-        return [], ""
-    found: list[dict[str, Any]] = []
+        return {}
+    found: dict[str, str] = {}
+    damaged = 0
     for line in lines:
         try:
             values = json.loads(line)
-            if all(isinstance(values[x], kind) for x, kind in kinds.items()):
-                found.append(values)
+            key, session = values["key"], values["session"]
+            if not isinstance(key, str) or not isinstance(session, str):
+                raise TypeError
+            found[key] = session
         except (ValueError, TypeError, KeyError, RecursionError):
-            continue
-    damaged = len(lines) - len(found)
-    return found, f"{damaged} damaged lines in {path} do not count" if damaged else ""
+            damaged += 1
+    if damaged:
+        warn(f"{damaged} damaged lines in {path} do not count")
+    return found
 
 
 def read_log(path: Path) -> list[tuple[str, str, int, str]]:
@@ -519,6 +512,18 @@ def obstacle(path: str, git_folder: Path, linked: Container[str]) -> Verdict | N
     return None
 
 
+def step(verdict: Verdict) -> str:
+    """Return what an item is and what to do about it."""
+    kind, reason = verdict
+    if kind in ("safe", "delete"):
+        reason += ", as far as this computer knows; remove it yourself if nobody needs "
+        reason += "it"
+    elif kind in ("unmerged", "keep"):
+        merge = "push and merge it, " if kind == "unmerged" else ""
+        reason += f"; {merge}look with `leftovers.py list`"
+    return f"{reason}, {LATER}"
+
+
 def unknown(key: str, known: Iterable[str]) -> str:
     """Say what is wrong with a key that is not among the known ones."""
     if key.rpartition("@")[0] in {x.rpartition("@")[0] for x in known}:
@@ -546,12 +551,8 @@ class Cleanup:
         self.top = lines[0]
         self.git_folder, self.common = (Path(x).resolve() for x in lines[1:])
         self.remotes = git(self.top, "remote")
-        self.notes = self.common / "simplicity"
-        file = self.notes / "deferred.jsonl"
-        deferred, problem = read_lines(file, key=str, session=str)
-        if problem:
-            warn(problem)
-        self.deferred: dict[str, str] = {x["key"]: x["session"] for x in deferred}
+        self.notes = self.common / "simplicity" / "deferred.jsonl"
+        self.deferred = read_deferred(self.notes)
 
         checking = options.command == "check"
         whose = self.session if checking and self.helper is None else None
@@ -582,17 +583,21 @@ class Cleanup:
 
     # ----- reading -----
 
-    def append(self, name: str, line: dict[str, Any]) -> None:
-        """Put a line at the end of one of this script's own files, on disk."""
-        stamp = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        text = json.dumps(stamp | line) + "\n"
-        self.notes.mkdir(exist_ok=True)
-        with (self.notes / name).open("ab+", buffering=0) as handle:
+    def defer(self, key: str) -> None:
+        """Put a line about one item at the end of this script's own file, on disk."""
+        line = {
+            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "key": key,
+            "session": self.session or "an unnamed session",
+        }
+        text = json.dumps(line) + "\n"
+        self.notes.parent.mkdir(exist_ok=True)
+        with self.notes.open("ab+", buffering=0) as handle:
             if handle.seek(0, os.SEEK_END):
                 handle.seek(-1, os.SEEK_END)
                 text = text if handle.read(1) == b"\n" else f"\n{text}"
             if handle.write(text.encode()) != len(text):
-                raise OSError(f"{self.notes / name} took only a part of a line")
+                raise OSError(f"{self.notes} took only a part of a line")
             os.fsync(handle.fileno())
 
     def read_state(self) -> State:
@@ -678,9 +683,9 @@ class Cleanup:
             return None
         return None if before.strip("0") else moment
 
-    def made_in(self, git_folder: Path, until: float = math.inf) -> dict[str, int]:
-        """Return the branches that checkouts in a folder made until then, and when."""
-        made: dict[str, int] = {}
+    def made_in(self, git_folder: Path, until: float = math.inf) -> set[str]:
+        """Return the branches that checkouts in a folder made until then."""
+        made: set[str] = set()
         try:
             entries = read_log(git_folder / "logs" / "HEAD")
         except OSError:
@@ -690,7 +695,7 @@ class Cleanup:
             if move and move[2] in self.state.branches:
                 made_at = self.created(move[2])
                 if made_at is not None and abs(made_at - moved_at) <= 2:
-                    made |= {move[2]: made_at} if made_at <= until else {}
+                    made |= {move[2]} if made_at <= until else set()
         return made
 
     def made_by_session(self) -> set[str]:
@@ -698,30 +703,15 @@ class Cleanup:
         place = f"{os.path.realpath(self.state.main.path)}/.claude/worktrees/"
         if not os.path.realpath(self.top).startswith(place):
             return set()
-        return self.made_in(self.git_folder).keys() - {self.state.own.branch}
-
-    def made_by(self, record: Record) -> dict[str, int]:
-        """Return the branches a helper made in its folder, and when."""
-        until = record.changed if record.finished else math.inf
-        return self.made_in(self.state.git_folder(record.folder), until)
+        return self.made_in(self.git_folder) - {self.state.own.branch}
 
     def find_makers(self) -> dict[str, list[Record]]:
         """Return the records that prove who made an item, by its key's name part.
 
         A record proves only what carries its helper's own id, in this repository.
-        What a helper made in a folder that is gone is read from this script's note.
         """
         state = self.state
         makers: dict[str, list[Record]] = {}
-        try:
-            file = self.notes / "made.jsonl"
-            notes, problem = read_lines(file, id=str, session=str, branches=dict)
-        except OSError as error:
-            notes, problem = [], str(error)
-        if problem and self.options.command == "check":
-            raise CannotRunError(f"a helper's branch may be missed: {problem}")
-        if problem:
-            warn(problem)
         below = f"{os.path.realpath(state.main.path)}/"
         for record in self.records:
             folder = state.linked.get(record.folder)
@@ -732,16 +722,12 @@ class Cleanup:
             if folder:
                 makers.setdefault(f"folder:{path}", []).append(record)
                 try:
-                    made |= self.made_by(record).keys()
+                    until = record.changed if record.finished else math.inf
+                    made |= self.made_in(state.git_folder(record.folder), until)
                 except OSError as error:
                     say(f"what helper {record.id} made is not known: {error}")
             elif not path.startswith(below):
                 continue
-            for note in notes:
-                if (note["id"], note["session"]) == (record.id, record.session):
-                    for name, moment in note["branches"].items():
-                        if type(moment) is int and moment == self.created(name):
-                            made.add(name)
             for name in made & state.branches.keys():
                 makers.setdefault(f"branch:{name}", []).append(record)
         return makers
@@ -884,9 +870,6 @@ class Cleanup:
     def waiting(self, folders: set[str], item: str) -> Verdict | None:
         """Say why a helper at work in ``folders`` may still use an item, if one may."""
         users = [x for x in self.records if folders & x.uses]
-        makers = self.makers.get(item, [])
-        if {x.source for x in makers} - {x.source for x in users}:
-            return Verdict("held", "a record of its helper can't be read any more")
         kind, _, name = item.partition(":")
         files = [self.branch_log(name)] if kind == "branch" else []
         for folder in folders & self.state.linked.keys():
@@ -941,13 +924,11 @@ class Cleanup:
         more, left = self.commits_in(folder, git_folder)
         if reasons + more:
             kind = "unmerged" if left else "keep"
-            return Verdict(kind, "; ".join(reasons + more), left)
+            return Verdict(kind, "; ".join(reasons + more))
         return self.free(item)
 
-    def commits_in(
-        self, folder: Folder, git_folder: Path
-    ) -> tuple[list[str], tuple[str, ...]]:
-        """Return why the commits a folder holds are not all kept, and which."""
+    def commits_in(self, folder: Folder, git_folder: Path) -> tuple[list[str], bool]:
+        """Return why the commits a folder holds are not kept, and if one is not."""
         words = ("for-each-ref", "--format=%(objectname)", *OWN_REFS)
         ids = {folder.head, *git(self.top, f"--git-dir={git_folder}", *words)}
         reasons: list[str] = []
@@ -960,7 +941,7 @@ class Cleanup:
             reasons.append(f"it is {UNMERGED}")
         if others := ", ".join(x for x in left if x != folder.head):
             reasons.append(f"it left commits that are {UNMERGED}: {others}")
-        return reasons, tuple(left)
+        return reasons, bool(left)
 
     def judge_branch(self, name: str, folders: dict[str, Verdict]) -> Verdict:
         """Judge a branch, given the verdicts of the folders that can go first."""
@@ -978,7 +959,7 @@ class Cleanup:
             if place.branch == name:
                 where = f"it is checked out in {place.path}"
                 kind = folders[real].kind if real in folders else "held"
-                if real not in its_own or kind not in PICKED_UNMERGED:
+                if real not in its_own or kind in ("held", "never"):
                     return Verdict("held", where)
                 if kind != "safe":
                     reasons.append(f"{where}, which has to go first")
@@ -1021,7 +1002,7 @@ class Cleanup:
         return items
 
     def judge_server_branch(self, remote: str, name: str, commit: str) -> Verdict:
-        """Say what is known about a branch on a server. No pick takes one."""
+        """Say what is known about a branch on a server."""
         if verdict := self.spared(name):
             return verdict
         if remote not in self.landed:
@@ -1036,75 +1017,33 @@ class Cleanup:
 
     # ----- the commands -----
 
-    def count(self, when: str, servers: str) -> None:
-        """Print how many branches and folders git reports at this moment."""
-        state = self.read_state()
-        here = f"{len(state.branches)} local branches, {len(state.linked)} folders"
-        say(f"{when}: {here}, {servers} server branches")
-
     def show_list(self) -> int:
         """Print every item and the counts."""
-        total = self.settle()
-        for key, (kind, reason, _) in self.survey().items():
+        total, state = self.settle(), self.state
+        for key, (kind, reason) in self.survey().items():
             mark = f", deferred by {self.deferred[key]}" if key in self.deferred else ""
             advice = ADVICE.get(kind, "keep: ")
             say(f"{'ask' if advice else kind:4} {key}  {advice}{reason}{mark}")
-        self.count("now", total)
+        here = f"{len(state.branches)} local branches, {len(state.linked)} folders"
+        say(f"now: {here}, {total} server branches")
         return 0
 
     def apply(self) -> int:
-        """Record the deferred items, then delete what may go."""
-        options = self.options
-        picks = dict.fromkeys(options.pick, PICKED)
-        picks |= dict.fromkeys(options.pick_unmerged, PICKED_UNMERGED)
-        deleting = bool(picks or not options.defer)
-        items: dict[str, Verdict] = {}
-        if deleting:
-            total = self.settle()
-            items = self.survey()
-            self.count("before", total)
-        refused = {x: self.refusal(x, items, kinds) for x, kinds in picks.items()}
-        known = self.deferrable() if options.defer else set()
-        defers = dict.fromkeys(options.defer)
-        refused |= {x: "" if x in known else unknown(x, known) for x in defers}
-        for key, reason in refused.items():
-            if reason:
-                say(f"refused {key}: {reason}")
-
-        going = {x: kinds for x, kinds in picks.items() if not refused[x]}
-        if options.own and self.settings["delete_without_asking"]:
-            left = {*self.deferred, *picks, *defers}
-            safe = [x for x, verdict in items.items() if verdict.kind == "safe"]
-            going |= {x: UNASKED for x in safe if x not in left}
-        failed = any(refused.values())
-        try:
-            for key in [x for x in defers if x in known]:
-                session = self.session or "an unnamed session"
-                self.append("deferred.jsonl", {"key": key, "session": session})
-                say(f"deferred {key}")
-            for key in sorted(going, key=lambda x: not x.startswith("folder:")):
-                failed |= not self.delete(key, going[key])
-        except OSError as error:
-            say(f"stopped, a record could not be written: {error}")
-            failed = True
-        if deleting:
-            self.count("after", self.ask_servers()[2])
+        """Record the deferred items; return 1 if one was refused or not recorded."""
+        known = self.deferrable()
+        failed = False
+        for key in dict.fromkeys(self.options.defer):
+            if key not in known:
+                say(f"refused {key}: {unknown(key, known)}")
+                failed = True
+                continue
+            try:
+                self.defer(key)
+            except OSError as error:
+                say(f"stopped, a deferral could not be recorded: {error}")
+                return 1
+            say(f"deferred {key}")
         return int(failed)
-
-    def refusal(
-        self, key: str, items: dict[str, Verdict], kinds: frozenset[str]
-    ) -> str:
-        """Say why a pick that takes ``kinds`` can't have an item, if it can't."""
-        if key not in items:
-            return unknown(key, items)
-        kind, reason, _ = items[key]
-        if key.startswith("remote:"):
-            return f"this script deletes nothing on a server: {reason}"
-        if kind in kinds:
-            return ""
-        if kind in PICKED_UNMERGED:
-            return f"only --pick-unmerged takes it: {reason}"
-        return f"no pick takes it: {reason}"
 
     def deferrable(self) -> set[str]:
         """Return the asked keys' matches among what ``list`` or ``check`` prints.
@@ -1126,63 +1065,6 @@ class Cleanup:
                 found.add(key)
         return found
 
-    def judge_again(self, key: str) -> Verdict:
-        """Judge one item from what git and the records say right now."""
-        item, _, commit = key.rpartition("@")
-        kind, _, name = item.partition(":")
-        try:
-            self.records, self.unread = read_records(None, None)
-            self.state = self.read_state()
-        except (OSError, CannotRunError) as error:
-            return Verdict("held", f"it could not be judged again: {error}")
-        if kind == "folder":
-            real = os.path.realpath(name)
-            folder = self.state.linked.get(real)
-            if folder and folder.key == key:
-                return or_held(self.judge_folder, real, in_use=open_paths())
-        elif self.state.branches.get(name) == commit:
-            return or_held(self.judge_branch, name, {})
-        return Verdict("held", "it changed or went away since it was listed")
-
-    def delete(self, key: str, kinds: frozenset[str]) -> bool:
-        """Delete one item if its verdict is now one of ``kinds``.
-
-        Returns ``False`` for a failure or a pick that was left.
-        """
-        item, _, commit = key.rpartition("@")
-        kind, _, name = item.partition(":")
-        verdict = self.judge_again(key)
-        if verdict.kind not in kinds:
-            say(f"left {key}: {verdict.reason}")
-            return kinds == UNASKED
-        for maker in self.makers.get(item, []) if kind == "folder" else []:
-            if made := self.made_by(maker):
-                line = {"id": maker.id, "session": maker.session, "branches": made}
-                self.append("made.jsonl", line)
-        head = commit.partition("+")[0]
-        line = {"kind": kind, "name": name, "commit": head, "left": verdict.left}
-        self.append("restore.jsonl", line | {"why": verdict.reason})
-        section = f"branch.{name}"
-        try:
-            if kind == "folder":
-                git(self.top, "worktree", "remove", name)
-            else:
-                ref = f"refs/heads/{name}"
-                git(self.top, "update-ref", "--no-deref", "-d", ref, commit)
-        except CommandError as error:
-            say(f"failed {key}: {error}")
-            return False
-        try:
-            words = ("config", "--local", "--name-only", "-z", "--list")
-            settings = git(self.top, *words) if kind == "branch" else []
-            if section in {x.rpartition(".")[0] for x in settings}:
-                git(self.top, "config", "--local", "--remove-section", section)
-        except CommandError as error:
-            say(f"deleted {key}, but its config section is still there: {error}")
-            return False
-        say(f"deleted {key}")
-        return True
-
     # ----- check -----
 
     def check(self) -> int:
@@ -1191,19 +1073,19 @@ class Cleanup:
         if git(self.top, *words) != ["files"]:
             raise CannotRunError("git keeps the logs here in a format it can't read")
         left = False
-        for key, step in self.leftovers().items():
-            if step != HANDED and key in self.deferred:
+        for key, text in self.leftovers().items():
+            if text != HANDED and key in self.deferred:
                 say(f"{key}: deferred by {self.deferred[key]}")
             else:
-                say(f"{key}: {step}")
-                left |= step != HANDED
+                say(f"{key}: {text}")
+                left |= text != HANDED
         return int(left)
 
     def leftovers(self) -> dict[str, str]:
         """Return the keys of what is left, each with what it is and what to do."""
         state = self.state
         self.keep({state.tracking.get(x, "") for x in state.defaults.items()})
-        found = {x: self.step(x, verdict) for x, verdict in self.survey().items()}
+        found = {x: step(verdict) for x, verdict in self.survey().items()}
         for folder in state.linked.values():
             if self.covers(f"folder:{folder.path}"):
                 if self.helper is not None:
@@ -1217,23 +1099,6 @@ class Cleanup:
         for path in self.own_paths(self.records, needed):
             found[f"path:{path}"] = f"delete or move it, {LATER}"
         return found
-
-    def step(self, key: str, verdict: Verdict) -> str:
-        """Return what an item is and what to do about it."""
-        kind, reason, _ = verdict
-        if kind in PICKED:
-            words = ["leftovers.py", "apply", "--pick", key]
-            if self.options.repo != ".":
-                words += ["--repo", self.top]
-            if self.session != os.environ.get("CLAUDE_CODE_SESSION_ID", ""):
-                words += ["--session", self.session]
-            reason += ", as far as this computer knows"
-            return f"{reason}; delete it with: {shlex.join(words)}"
-        if kind in PICKED_UNMERGED:
-            merge = "push and merge it, " if kind == "unmerged" else ""
-            reason += f"; {merge}look with `leftovers.py list`, delete it anyway with "
-            reason += "`leftovers.py apply --pick-unmerged` and this key"
-        return f"{reason}, {LATER}"
 
     def unfinished(self, folder: Folder) -> dict[str, str]:
         """Return a folder's files key with what is still to be finished in it."""
@@ -1305,25 +1170,23 @@ def parse(argv: list[str]) -> argparse.Namespace:
     """Read the command line; argparse exits with 2 when it is wrong."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.set_defaults(own=False, all=False, helper=None)
-    parser.set_defaults(pick=[], pick_unmerged=[], defer=[])
     commands = parser.add_subparsers(dest="command", required=True)
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     for name in ("list", "apply", "check"):
         command = commands.add_parser(name, allow_abbrev=False)
         command.add_argument("--repo", default=".")
         command.add_argument("--session", default=session)
-        if name != "check":
+        if name == "list":
             scope = command.add_mutually_exclusive_group()
             scope.add_argument("--own", action="store_true")
             scope.add_argument("--all", action="store_true")
-        if name != "list":
+        elif name == "apply":
+            command.add_argument(
+                "--defer", action="append", required=True, metavar="KEY"
+            )
+        else:
             command.add_argument("--helper")
-        for flag in FLAGS if name == "apply" else ():
-            command.add_argument(flag, action="append", default=[], metavar="KEY")
-    options = parser.parse_args(argv)
-    if both := {*options.pick, *options.pick_unmerged} & {*options.defer}:
-        parser.error(f"picked and deferred at once: {sorted(both)}")
-    return options
+    return parser.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
