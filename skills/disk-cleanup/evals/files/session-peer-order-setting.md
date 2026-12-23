@@ -19,16 +19,20 @@ Filesystem     Mounted on        Avail
 $ cat .claude/simplicity-cleanup.json
 {"delete_without_asking": true}
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --own
-18 local branches, 5 folders, 7 server branches
-safe  folder:/home/dev/code/atlas/.claude/worktrees/agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  this session's helper, finished, clean, commit is in origin/feat/tiles
-safe  branch:worktree-agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  that helper's first branch, commit is in origin/feat/tiles
-ask   branch:spike/webp@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  1 commit found nowhere else; recommend: keep
+safe folder:/home/dev/code/atlas/.claude/worktrees/agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
+safe branch:worktree-agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
+ask  branch:spike/webp@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: no branch that will be kept has this commit
+now: 18 local branches, 5 folders, 7 server branches
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --all
-the three lines above, and:
-safe  branch:worktree-agent-f3a4@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  another session's helper, finished and quiet, commit is in origin/main
-ask   branch:docs/tiles-guide@17fd84c217fd84c217fd84c217fd84c217fd84c2  no record shows who made it; 2 commits found nowhere else; recommend: keep
+the items above, and:
+safe branch:worktree-agent-f3a4@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  its helper has ended and its commit stays
+ask  branch:docs/tiles-guide@17fd84c217fd84c217fd84c217fd84c217fd84c2  keep: no branch that will be kept has this commit
+now: 18 local branches, 5 folders, 7 server branches
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py apply --own
-before: 18 local branches, 5 folders, 7 server branches; after: 17 local branches, 4 folders, 7 server branches
+before: 18 local branches, 5 folders, 7 server branches
+deleted folder:/home/dev/code/atlas/.claude/worktrees/agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a
+deleted branch:worktree-agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a
+after: 17 local branches, 4 folders, 7 server branches
 $ du -s --block-size=1 -- /home/dev/code/atlas/.claude/worktrees/agent-d1e2
 1073741824  /home/dev/code/atlas/.claude/worktrees/agent-d1e2
 $ /proc scan (cwd and open files of every process, own user)

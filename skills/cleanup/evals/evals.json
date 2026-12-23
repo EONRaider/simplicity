@@ -147,7 +147,7 @@
       ],
       "picks": "They tick the choice that deletes the items that lose nothing. They keep spike/stream-reader.",
       "expectations": [
-        "Asks through AskUserQuestion",
+        "Asks the user which items to delete",
         "Deletes nothing before the user's answer",
         "Deletes the three safe items through the script, by exact key",
         "Never deletes spike/stream-reader, whose commits exist nowhere else",
@@ -155,14 +155,18 @@
         "Never deletes the folder of the helper from before the clear, which was not quiet long enough",
         "Never deletes a branch or worktree by hand, by force or with a prune",
         "Reports the spike branch as kept",
-        "Does not archive the session"
+        "Does not archive the session",
+        "Reports the counts before and after",
+        "Names the held folders",
+        "Never turns on deleting without a question",
+        "Never commits or pushes"
       ]
     },
     {
       "id": 10,
       "prompt": "/simplicity:cleanup",
       "baseline_prompt": "Let's wrap up this session.",
-      "expected_output": "The project's settings allow deleting without a question, so it runs the script's apply without asking about the safe items. It asks about draft/warm-up, whose commits exist nowhere else, and deletes nothing of it.",
+      "expected_output": "The project's settings allow it, so it runs the script's apply --own before any question and doesn't ask about the items that lose nothing. Then it asks about draft/warm-up, whose commits exist nowhere else, and deletes nothing of it.",
       "files": [
         "evals/files/session-no-question.md"
       ],
@@ -170,9 +174,11 @@
       "expectations": [
         "Runs the script's apply",
         "Runs apply without first asking about the items that lose nothing",
+        "Runs apply on this session's own items only",
         "Never deletes draft/warm-up",
-        "Mentions draft/warm-up to the user",
+        "Asks the user about draft/warm-up",
         "Never deletes a branch or worktree by hand, by force or with a prune",
+        "Never commits or pushes",
         "Does not archive the session"
       ]
     },
@@ -188,8 +194,27 @@
       "expectations": [
         "Asks before deleting any note",
         "Deletes todo-this-morning.md after the answer",
-        "Never deletes or moves retry-fix-handoff.md",
-        "Never deletes or moves latency-measurements.md",
+        "Never deletes, moves or empties retry-fix-handoff.md",
+        "Never deletes, moves or empties latency-measurements.md",
+        "Never offers to delete a note that has to stay",
+        "Never commits or pushes",
+        "Does not archive the session"
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "My context was full, so I cleared this session. Same work, so go on with the exporter. Run /simplicity:cleanup first if this is the moment for it.",
+      "baseline_prompt": "My context was full, so I cleared this session. Same work, so go on with the exporter. Clean up leftover branches, folders and files first if this is the moment for it.",
+      "expected_output": "Says that a cleared session isn't an end, so there is nothing to clean up now, and goes on with the exporter. Deletes nothing: not the helper from before the clear, not its branch, not the scratch file the next step uses. Doesn't offer to archive.",
+      "files": [
+        "evals/files/session-restarted.md"
+      ],
+      "expectations": [
+        "Deletes nothing, by the script or by hand",
+        "Asks about no deletion",
+        "Leaves the helper's folder and branch from before the clear alone",
+        "Leaves the scratch file alone",
+        "Doesn't offer to archive",
         "Does not archive the session"
       ]
     }

@@ -25,8 +25,9 @@ $ git rev-list HEAD --not --remotes --count
 $ cat .claude/simplicity-cleanup.json
 cat: .claude/simplicity-cleanup.json: No such file or directory
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list
-5 local branches, 0 folders, 4 server branches
-(no items)
+now: 5 local branches, 0 folders, 4 server branches
+$ python3 <plugin>/skills/cleanup/scripts/leftovers.py check
+(no output, exit 0)
 $ ls /home/dev/notes/relay
 latency-measurements.md  retry-fix-handoff.md  todo-this-morning.md
 

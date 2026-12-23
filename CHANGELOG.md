@@ -23,8 +23,9 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
     ignored file but build output, no lock, no submodule and no process
     inside.
   - **Deleting without a question is off by default.** A project turns it on
-    with `delete_without_asking` in `.claude/simplicity-cleanup.json`.
-    Everything else is one grouped question.
+    with `delete_without_asking` in `.claude/simplicity-cleanup.json`, and
+    even then only for the session's own items (`apply --own`). Everything
+    else, other sessions' helpers included, is one grouped question.
   - **Each delete is checked again, and bound to the commit that was shown.**
     A branch that moved survives. The name and commit id go to a restore
     list first. The script never forces, prunes or pushes.
