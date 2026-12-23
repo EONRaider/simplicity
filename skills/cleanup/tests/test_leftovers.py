@@ -53,7 +53,7 @@ OPERATIONS += ["MERGE_AUTOSTASH", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
 OPERATIONS += ["BISECT_START", "BISECT_LOG"]
 ID = "[0-9a-f]{40,64}"
 ITEM = re.compile(
-    rf"(?:(safe|held) |ask  )((?:branch|folder|remote):.+?@{ID})  "
+    rf"(?:(safe|held) |ask  )(folder:.+?@{ID}(?:\+[0-9a-f]+)?|(?:branch|remote):.+?@{ID})  "
     r"(?:(delete|keep): )?(.+?)(?:, deferred by (\S+))?"
 )
 LEFT = re.compile(
@@ -355,6 +355,12 @@ class World:
         assert "Traceback" not in done.stderr, done.stderr
         return Done(done.returncode, done.stdout, done.stderr, str(self.root))
 
+    def printed(self, keys: dict[str, str], at: Path | None = None) -> dict[str, str]:
+        """Return keys as ``list`` prints them: a folder's may end in a hash."""
+        listed = self.run("list", "--all", at=at).items
+        whole = {re.sub(rf"(@{ID})\+[0-9a-f]+$", r"\1", x): x for x in listed}
+        return {case: whole.get(key, key) for case, key in keys.items()}
+
     def pick(self, *keys: str, how: str = "--pick", at: Path | None = None) -> Done:
         """Pick items; ``--all`` puts every item within reach."""
         words = [x for key in keys for x in (how, key)]
@@ -529,6 +535,7 @@ def judge(
 ) -> dict[str, Found]:
     """List a world, then run each kind of ``apply`` on it, the boldest last."""
     w.settings(**settings)
+    keys = w.printed(keys, at)
     scope, everything = w.run("list", at=at).items, w.run("list", "--all", at=at).items
     w.settings(delete_without_asking=True, **settings)
     went: dict[str, str] = {}
@@ -1357,7 +1364,7 @@ def settle(template: Path, root: Path) -> Village:
     w.record(away.id, worktreePath=f"/elsewhere/agent-{away.id}", **names)
     keys["helper of another repository, branch"] = away.branch_key
     w.git("config", "status.showUntrackedFiles", "no")
-    return Village(w, desk, keys)
+    return Village(w, desk, w.printed(keys, desk))
 
 
 OWNERS = {
@@ -1558,18 +1565,69 @@ def test_item_that_changes_during_the_run_is_left(
     assert [w.has(key) for key in keys.values()].count(False) == 1, done.text
 
 
-def test_even_the_boldest_pick_is_bound_to_the_commit_seen(w: World) -> None:
+@pytest.mark.parametrize("change", ["head-moved", "commit-left-behind"])
+def test_even_the_boldest_pick_is_bound_to_the_commits_seen(
+    w: World, change: str
+) -> None:
     pair = [w.helper(), w.helper()]
     late: list[Helper] = []
 
-    def change(call: str) -> None:
+    def act(call: str) -> None:
         late.extend(h for h in pair if h.id not in call)
-        commit_more(w, late[0])
+        CHANGE[change](w, late[0])
 
     words = [x for h in pair for x in ("--pick-unmerged", h.folder_key)]
-    done = w.pausing(change, "apply", *words)
+    done = w.pausing(act, "apply", *words)
     assert done.code == 1
     assert w.has(late[0].folder_key), done.text
+    assert done.naming(late[0].folder_key)
+
+
+@pytest.mark.parametrize("how", ["--own", "--pick", "--pick-unmerged"])
+@pytest.mark.parametrize("before", [0, 1])
+def test_commit_left_behind_after_the_list_goes_with_no_apply(
+    w: World, before: int, how: str
+) -> None:
+    helper = w.helper()
+    for _ in range(before):
+        w.leave(helper.folder, w.commit("seen"))
+    key = w.printed({"folder": helper.folder_key})["folder"]
+    unseen = w.leave(helper.folder, w.commit("not seen"))
+    assert w.key(helper.folder) == helper.folder_key, "HEAD is back where it was"
+    w.settings(delete_without_asking=True)
+    done = w.run("apply", *(["--own"] if how == "--own" else [how, key]))
+    assert done.code == (how != "--own"), done.text
+    assert done.naming(key) or how == "--own"
+    assert w.has(key), done.text
+    assert unseen in (w.admin(helper.folder) / "logs" / "HEAD").read_text()
+    assert w.git("cat-file", "-t", unseen) == "commit"
+
+
+def test_folders_key_tells_which_commits_it_left_behind(w: World) -> None:
+    helper = w.helper()
+    seen: list[str] = []
+    for commit in ("", w.id("main"), w.commit("one"), w.commit("two"), w.id("main")):
+        if commit:
+            w.leave(helper.folder, commit)
+        key = w.printed({"folder": helper.folder_key})["folder"]
+        assert key in w.run("check").left, "check prints another key than list"
+        seen.append(key.removeprefix(helper.folder_key))
+    assert seen[0] == "", "nothing was left behind"
+    assert all(re.fullmatch(r"\+[0-9a-f]+", x) for x in seen[1:]), seen
+    assert len({*seen}) == 4, f"each new commit changes the key: {seen}"
+    assert seen[-1] == seen[-2], "the same commits give the same key"
+
+
+def test_deferral_of_a_folder_ends_when_it_leaves_another_commit(w: World) -> None:
+    helper = w.helper()
+    w.leave(helper.folder, w.commit("one"))
+    words = [x for key in w.run("check").left for x in ("--defer", key)]
+    assert w.run("apply", *words).code == 0
+    assert w.run("check").code == 0
+    w.leave(helper.folder, w.commit("two"))
+    done = w.run("check")
+    assert done.code == 1, done.text
+    assert "deferred by" in done.left[helper.branch_key]
 
 
 def test_file_written_at_the_moment_of_the_delete_is_not_lost(w: World) -> None:
@@ -1748,7 +1806,8 @@ def test_failed_delete_is_named_with_gits_message_and_the_rest_goes(w: World) ->
 def test_restore_line_holds_everything_that_goes(w: World) -> None:
     helper = w.helper(w.commit("work"))
     left = w.leave(helper.folder)
-    for key in (helper.folder_key, helper.branch_key):
+    keys = w.printed({"folder": helper.folder_key, "branch": helper.branch_key})
+    for key in keys.values():
         assert w.pick(key, how="--pick-unmerged").code == 0
     folder, branch = w.notes("restore.jsonl")
     assert {str(helper.folder), helper.head, "folder"} <= {*map(str, folder.values())}
