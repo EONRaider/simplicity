@@ -337,11 +337,9 @@ def read_record(path: Path, session: str) -> Record:
 def read_records(
     session: str | None, helper: str | None
 ) -> tuple[list[Record], list[str]]:
-    """Return helpers' records, and the session of each one that can't be read.
+    """Return one session's, one helper's or all records.
 
-    Args:
-        session: Read only this session's records, if given.
-        helper: Read only this helper's records, if given.
+    The second value names the session of each one that can't be read.
     """
     config = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
     projects = Path(config) / "projects"
@@ -375,12 +373,12 @@ def read_records(
     return records, unread
 
 
-def read_lines(path: Path, **kinds: type) -> list[dict[str, Any]]:
-    """Return the lines of one of this script's own files that have these values."""
+def read_lines(path: Path, **kinds: type) -> tuple[list[dict[str, Any]], str]:
+    """Return a file's lines that have these values, and what is wrong with others."""
     try:
         lines = [x for x in path.read_bytes().split(b"\n") if x]
     except FileNotFoundError:
-        return []
+        return [], ""
     found: list[dict[str, Any]] = []
     for line in lines:
         try:
@@ -389,9 +387,8 @@ def read_lines(path: Path, **kinds: type) -> list[dict[str, Any]]:
                 found.append(values)
         except (ValueError, TypeError, KeyError, RecursionError):
             continue
-    if damaged := len(lines) - len(found):
-        warn(f"{damaged} lines of {path.name} can't be read and do not count")
-    return found
+    damaged = len(lines) - len(found)
+    return found, f"{damaged} damaged lines in {path} do not count" if damaged else ""
 
 
 def read_log(path: Path) -> list[tuple[str, str, int, str]]:
@@ -446,10 +443,7 @@ def unsaved(
 ) -> tuple[list[str], list[str]]:
     """Return git's lines on uncommitted or untracked files, and the ignored names.
 
-    Args:
-        path: The folder.
-        git_folder: The folder git keeps about it.
-        linked: This repository's linked folders, which are not files of ``path``.
+    Folders in ``linked`` belong to this repository and are no files of ``path``.
     """
     words = ("--porcelain", "--no-renames", "--untracked-files=all")
     lines = git_in(path, git_folder, "status", *words, "--ignored=matching")
@@ -480,7 +474,7 @@ def look_inside(path: str, tracked: set[str]) -> str:
     for top, folders, files in os.walk(path, onerror=fail):
         names = {*folders, *files}
         if top != path and (".git" in names or {"HEAD", "objects", "refs"} <= names):
-            return f"commit or remove what {top} holds, it is another repository"
+            return f"another repository is in {top}, commit or remove what it holds"
         inner = top[len(path) + 1 :]
         output = output_of(inner)
         if not output or (inner != output and os.path.basename(output) in PACKAGES):
@@ -535,7 +529,10 @@ class Cleanup:
         self.git_folder, self.common = (Path(x).resolve() for x in lines[1:])
         self.remotes = git(self.top, "remote")
         self.notes = self.common / "simplicity"
-        deferred = read_lines(self.notes / "deferred.jsonl", key=str, session=str)
+        file = self.notes / "deferred.jsonl"
+        deferred, problem = read_lines(file, key=str, session=str)
+        if problem:
+            warn(problem)
         self.deferred: dict[str, str] = {x["key"]: x["session"] for x in deferred}
 
         checking = options.command == "check"
@@ -656,12 +653,7 @@ class Cleanup:
         return None if before.strip("0") else moment
 
     def made_in(self, git_folder: Path, until: float = math.inf) -> dict[str, int]:
-        """Return the branches made by a checkout in a folder, and when.
-
-        Args:
-            git_folder: The folder git keeps about it.
-            until: Leave out branches made later than this.
-        """
+        """Return the branches that checkouts in a folder made until then, and when."""
         made: dict[str, int] = {}
         try:
             entries = read_log(git_folder / "logs" / "HEAD")
@@ -697,10 +689,13 @@ class Cleanup:
         makers: dict[str, list[Record]] = {}
         try:
             file = self.notes / "made.jsonl"
-            notes = read_lines(file, id=str, session=str, branches=dict)
+            notes, problem = read_lines(file, id=str, session=str, branches=dict)
         except OSError as error:
-            warn(f"what helpers made in removed folders is not known: {error}")
-            notes = []
+            notes, problem = [], str(error)
+        if problem and self.options.command == "check":
+            raise CannotRunError(f"a helper's branch may be missed: {problem}")
+        if problem:
+            warn(problem)
         below = f"{os.path.realpath(state.main.path)}/"
         for record in self.records:
             folder = state.linked.get(record.folder)
@@ -861,12 +856,7 @@ class Cleanup:
         return bool(own) and (all(own) or not self.options.own)
 
     def waiting(self, folders: set[str], item: str) -> Verdict | None:
-        """Say why a helper may still use an item, or that nobody knows.
-
-        Args:
-            folders: The real paths of the folders it may work in.
-            item: The item's key without its commit.
-        """
+        """Say why a helper at work in ``folders`` may still use an item, if one may."""
         users = [x for x in self.records if folders & x.uses]
         makers = self.makers.get(item, [])
         if {x.source for x in makers} - {x.source for x in users}:
@@ -1132,11 +1122,9 @@ class Cleanup:
         return Verdict("held", "it moved or went away since it was listed")
 
     def delete(self, key: str, kinds: frozenset[str]) -> bool:
-        """Judge one item again and delete it; return ``False`` for a failure.
+        """Delete one item if its verdict is now one of ``kinds``.
 
-        Args:
-            key: The item's key.
-            kinds: The kinds of verdict that let it go.
+        Returns ``False`` for a failure or a pick that was left.
         """
         item, _, commit = key.rpartition("@")
         kind, _, name = item.partition(":")
@@ -1269,11 +1257,9 @@ class Cleanup:
         return found
 
     def own_paths(self, records: list[Record], needed: str = "") -> list[str]:
-        """Return the settings' own folders that are not empty.
+        """Return the settings' own folders, those with ``needed``, that hold things.
 
-        Args:
-            records: The helpers that ``{helper}`` stands for.
-            needed: Only settings with this placeholder in them count.
+        The ``records`` are the helpers that ``{helper}`` stands for.
         """
         found: list[str] = []
         for text in self.settings["own_folders"]:
