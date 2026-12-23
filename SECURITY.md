@@ -26,8 +26,8 @@ a few Python helpers. Problems of particular interest:
 - `rename-session.py` writing anywhere other than the current session's transcript and its
   `custom-title.json` sidecar;
 - `last-prompt.py` writing anything at all, or reading outside `~/.claude/projects`;
-- `leftovers.py` deleting a branch or worktree whose work exists nowhere else, or anything the user
-  didn't pick in a project that hasn't turned `delete_without_asking` on;
+- `leftovers.py` deleting anything, or writing anywhere other than its own `simplicity/deferred.jsonl`
+  in the repository's git folder;
 - a way to make a helper run code taken from a transcript or a title.
 
 A skill is guidance to a model, not a security boundary: the session's own permission settings

@@ -9,51 +9,62 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
 
 ### Added
 
-- **`cleanup` clears what a session and its helpers leave in git.** Helper
+- **`cleanup` lists what a session and its helpers leave in git.** Helper
   agents leave a worktree, the branch it started on and the branches they
-  made. A new script, `skills/cleanup/scripts/leftovers.py`, sorts each one:
-  `safe` (loses nothing), `ask` (may hold something found nowhere else) or
-  `held` (in use, or it can't be judged).
-  - **What "loses nothing" takes.** A record shows that a helper made the
-    item and has ended. Its commit is in the server's default branch, read
-    again in this run, or in the session's own checked-out branch, or a pull
-    request into the default branch was merged at exactly that commit. A
-    commit that is only pushed doesn't count. What stays is
-    fixed before the first delete and never includes another listed item. A
-    worktree must also have no uncommitted, untracked or hidden file, no
-    ignored file but build output, no lock, no submodule and no process
-    inside.
-  - **Deleting without a question is off by default.** A project turns it on
-    with `delete_without_asking` in `.claude/simplicity-cleanup.json`, and
-    even then only for the session's own helpers (`apply --own`). Everything
-    else, the session's own branches included, is one grouped question. What
-    could lose something goes only by name, with `--pick-unmerged`.
-  - **Each delete is checked again, and bound to the commit that was shown.**
-    A branch that moved survives. The name and commit id go to a restore
-    list first. The script never forces, prunes or pushes.
+  made. A new script, `skills/cleanup/scripts/leftovers.py`, finds them and
+  sorts each one: `safe` (its commits are kept), `ask` (yours to decide) or
+  `held` (in use, or it can't be judged). It deletes nothing.
+  - **What `safe` takes.** A record shows that a helper made the item and has
+    ended. Its commit is in the server's default branch, read again in this
+    run, or in the session's own checked-out branch, or a pull request into
+    the default branch was merged at exactly that commit. A commit that is
+    only pushed doesn't count.
   - **`leftovers.py check`** is a read-only proof that a session, or one
     helper, left nothing behind. It uses no network, so a project can call
     it from its own hooks when a session closes. The plugin installs none.
+    What you decide to keep can be recorded with `apply --defer`.
   - **Notes** the session wrote stay only if a named next step reads them,
     if they would have to be measured or decided again, or if something
-    cites them.
+    cites them. You are asked before the rest go.
+  - **A `/clear` or a restart in place is not an end**, so nothing is cleaned
+    up then.
 
 ### Changed
 
-- **`disk-cleanup` is the second net.** It runs the same script over the
-  whole repository, so it lists leftover branches here and on the server and
-  what an earlier session chose to keep. It offers a server branch only when
-  its commit is in the default branch or was the head of a merged pull
-  request, and always asks. Notes that fail `cleanup`'s test can go too. It
-  no longer refuses to delete a branch, and it offers a worktree, folder or
-  branch with an unknown owner by name instead of holding it for ever.
-- **`CONTRIBUTING.md`'s ground rule 2** now says when a skill may delete
-  without a question: a script has proved right before the delete that
-  nothing is lost, and the project's settings turn it on.
+- **`disk-cleanup` names the leftover branches** that the same script finds
+  in the whole repository, here and on the server. It still deletes no
+  branch.
+
+### Left out
+
+- **Deleting through the script.** It was built, and then taken out: each of
+  three independent reviews found a setup in which it could delete the only
+  copy of someone's work.
+
+### Known faults
+
+- An ignored file in a folder that is merely named like build output
+  (`build`, `target`, `dist`), and isn't ignored itself, is taken for build
+  output. A worktree holding one can be listed as `safe`. Look inside a
+  worktree before you remove it.
+- Without a known default branch (`refs/remotes/origin/HEAD`), `check` calls
+  merged work "not merged".
+- Once a helper's worktree is gone, the other branches it made count as
+  yours: `list` shows them only with `--all`, and `check` doesn't name them.
+- `check --helper` doesn't see unsaved files when the helper worked in
+  another helper's worktree.
 
 ### Evidence
 
-EVIDENCE_PLACEHOLDER
+- **Tests:** TESTS_PLACEHOLDER; all pass on Linux. They run on throwaway
+  repositories and a throwaway home directory. The macOS run is CI's.
+- **A dry run** of `list --all` on a working repository with 242 local
+  branches and 63 worktrees took 8 seconds and changed nothing. It called 51
+  branches `safe`, and plain git found the commit of each in the server's
+  default branch.
+- **Not run:** the evals. The three new ones for `cleanup` have not been run
+  on a model, and neither have the older ones for the two changed skills.
+  Their checks were only tried on hand-written answers.
 
 ## [v0.16.0] - 2026-11-11
 

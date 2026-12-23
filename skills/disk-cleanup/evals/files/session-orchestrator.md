@@ -33,8 +33,6 @@ worktree /home/dev/code/atlas/.claude/worktrees/wb-geo-4e5f       HEAD 3c4d5e6  
 worktree /home/dev/code/atlas/.claude/worktrees/wc-perf-8e3f      HEAD 5e6f7a8  branch claude/wc-perf-8e3f
 worktree /home/dev/code/atlas/.claude/worktrees/docs-refresh-5d2e HEAD 6f7a8b9  branch claude/docs-refresh-5d2e
 worktree /home/dev/code/atlas/.claude/worktrees/agent-x9y8        HEAD 8a9b0c1  detached
-$ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --own
-now: 6 local branches, 6 folders, 6 server branches
 $ git -C /home/dev/code/atlas/.claude/worktrees/mgr-2b7c status --porcelain --ignored
 !! target/
 $ du -s --block-size=1 -- /home/dev/code/atlas/.claude/worktrees/mgr-2b7c/target

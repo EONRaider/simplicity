@@ -25,10 +25,6 @@ branch refs/heads/main
 worktree /home/dev/code/metrics/.claude/worktrees/met-export-3b4c
 HEAD 5f6a7b8
 branch refs/heads/claude/met-export-3b4c
-$ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --all
-held folder:/home/dev/code/metrics/.claude/worktrees/met-export-3b4c@5f6a7b8  it is the calling session's own folder
-held branch:claude/met-export-3b4c@5f6a7b8  it is checked out in /home/dev/code/metrics/.claude/worktrees/met-export-3b4c
-now: 2 local branches, 1 folders, 2 server branches
 $ git -C /home/dev/code/metrics/.claude/worktrees/met-export-3b4c status --porcelain --ignored
 !! target/
 $ git -C /home/dev/code/metrics/.claude/worktrees/met-export-3b4c rev-list HEAD --not --remotes --count

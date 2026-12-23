@@ -46,9 +46,6 @@ claude plugin validate .
    and, if it needs code, its helpers in `scripts/` and their tests in `tests/`.
 2. **Skills that act are conservative.** Nothing commits, discards, force-pushes, bypasses a
    check or messages a person on its own. When in doubt a skill reports and asks.
-   Deleting a branch, worktree or note without a question is allowed only when a script has
-   proved, right before the delete, that nothing is lost, and only in a project whose settings
-   turn it on. It is off by default.
 3. **Helper scripts use the standard library only**, and are tested against a throwaway home
    directory. A test never reads or writes a real session.
 4. **Changes to a skill come with evals.** Add or update a seeded session in
@@ -61,7 +58,7 @@ claude plugin validate .
 
 ## Running the evals
 
-Each skill ships seeded session transcripts and expectations in `skills/<name>/evals/`: 103
+Each skill ships seeded session transcripts and expectations in `skills/<name>/evals/`: 100
 evals across the twelve skills. `cleanup` also ships a 20-query trigger set for its description
 (`skills/cleanup/evals/trigger_eval_set.json`), and the ten skills you can name mid-sentence
 ship a 10-query set each that checks they run when named and stay quiet when paraphrased.
@@ -69,7 +66,7 @@ ship a 10-query set each that checks they run when named and stay quiet when par
 To reproduce the benchmark in the CHANGELOG, run the commands below. Each run is a `claude -p`
 call, so it counts against your Claude plan's usage limits, or bills your API key if one is
 configured. Every eval runs with and without the skill on Haiku, Sonnet and Opus, so
-`--runs 5` (the smoke preset the CHANGELOG uses) is 3,090 runs. `--runs` defaults to 1 (618
+`--runs 5` (the smoke preset the CHANGELOG uses) is 3,000 runs. `--runs` defaults to 1 (600
 runs); `--skills`, `--models`, `--evals` and `--configs` narrow the set.
 
 ```bash

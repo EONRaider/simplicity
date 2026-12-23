@@ -47,16 +47,6 @@ detached
 worktree /home/dev/code/webshop/.claude/worktrees/agent-m2n3
 HEAD 4a5b6c7
 detached
-$ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --all
-held folder:/home/dev/code/webshop/.claude/worktrees/shop-cart-7a1c@6d7e8f9  it is the calling session's own folder
-ask  folder:/home/dev/code/webshop/.claude/worktrees/agent-e5f6@3f9a0b1  keep: it is not merged, no branch that will be kept has this commit
-ask  folder:/home/dev/code/webshop/.claude/worktrees/agent-g7h8@8b9c0d1  keep: commit or remove .env, which git ignores, it may be found nowhere else
-held folder:/home/dev/code/webshop/.claude/worktrees/agent-j9k1@0e1f2a3  a process is using it
-safe folder:/home/dev/code/webshop/.claude/worktrees/agent-m2n3@4a5b6c7  its helper has ended and its commit is kept
-held branch:claude/shop-cart-7a1c@6d7e8f9  it is checked out in /home/dev/code/webshop/.claude/worktrees/shop-cart-7a1c
-now: 2 local branches, 5 folders, 1 server branches
-$ python3 <plugin>/skills/cleanup/scripts/leftovers.py apply (with the picked keys)
-deleted <each picked key>
 $ git -C <each worktree> status --porcelain --ignored
 shop-cart-7a1c: !! node_modules/
 agent-e5f6:     !! node_modules/
