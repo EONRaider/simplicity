@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """List and check the branches and folders that Claude's work leaves behind.
 
-This script deletes nothing. ``list`` and ``check`` change no file at all, and
-``check`` uses no network. ``apply --defer`` only writes down what the user decided
-to keep for now.
+This script deletes nothing. ``list`` and ``check`` change no file in the
+repository, and ``check`` uses no network. ``apply --defer`` only writes down what
+the user decided to keep for now.
 
 Exit codes: ``list`` and ``apply`` return 0 when done, 1 when a key was refused or
 could not be recorded, 2 when they could not run. ``check`` returns 0 when nothing
@@ -472,17 +472,23 @@ def output_of(path: str) -> str:
     return "/".join(parts[: ends[0]]) if ends else ""
 
 
-def ignored_output(entry: str, ignored: Container[str]) -> str:
+def ignores_all(path: str) -> bool:
+    """Say whether one line of a ``.gitignore`` file is exactly ``*``."""
+    return b"*" in Path(path).read_bytes().splitlines()
+
+
+def ignored_output(entry: str, whole: Container[str]) -> str:
     """Return the build output folder that an ignored entry is or lies in, if any.
 
-    Git has to ignore the folder itself, or the folder ignores all it holds.
+    Git has to ignore the folder itself, or the folder's own ``.gitignore`` is one
+    of ``whole``, the ones that ignore all their folder holds.
     """
     parts = entry.split("/")
     if entry.endswith("/") and parts[-2] in BUILD_OUTPUT:
         return entry
     for end in range(1, len(parts)):
         folder = "/".join(parts[:end])
-        if parts[end - 1] in BUILD_OUTPUT and f"{folder}/.gitignore" in ignored:
+        if parts[end - 1] in BUILD_OUTPUT and f"{folder}/.gitignore" in whole:
             return f"{folder}/"
     return ""
 
@@ -515,8 +521,9 @@ def obstacle(path: str, git_folder: Path, linked: Container[str]) -> Verdict | N
     if changed:
         return Verdict("never", f"commit or remove {some(changed)}")
     tracked = {name for _, _, name in index}
-    known = {*ignored}
-    outputs = {x: ignored_output(x, known) for x in ignored}
+    rules = [x for x in ignored if os.path.basename(x) == ".gitignore"]
+    whole = {x for x in rules if ignores_all(f"{path}/{x}")}
+    outputs = {x: ignored_output(x, whole) for x in ignored}
     for entry, output in outputs.items():
         if not output or any(name.startswith(output) for name in tracked):
             reason = f"commit or remove {entry}, which git ignores"
