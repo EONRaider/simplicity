@@ -21,20 +21,23 @@ $ git rev-list HEAD --not --remotes --count
 $ cat .claude/simplicity-cleanup.json
 cat: .claude/simplicity-cleanup.json: No such file or directory
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list
-safe folder:/home/dev/code/ledger/.claude/worktrees/agent-a1b2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-held folder:/home/dev/code/ledger/.claude/worktrees/agent-e5f6@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  helper e5f6 has not ended
-held folder:/home/dev/code/ledger/.claude/worktrees/agent-g7h8@17fd84c217fd84c217fd84c217fd84c217fd84c2  helper g7h8 was not quiet for 24 hours
-safe branch:worktree-agent-a1b2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-safe branch:feat/csv-parser@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-ask  branch:spike/stream-reader@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: no branch that will be kept has this commit
+safe folder:/home/dev/code/ledger/.claude/worktrees/agent-a1b2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+held folder:/home/dev/code/ledger/.claude/worktrees/agent-e5f6@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  helper e5f6 is still running, wait for it or stop it
+held folder:/home/dev/code/ledger/.claude/worktrees/agent-g7h8@17fd84c217fd84c217fd84c217fd84c217fd84c2  another session's helper was not quiet for 24 hours
+safe branch:worktree-agent-a1b2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+safe branch:feat/csv-parser@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+ask  branch:spike/stream-reader@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: it is not merged, no branch that will be kept has this commit
+held branch:worktree-agent-e5f6@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  helper e5f6 is still running, wait for it or stop it
+held branch:worktree-agent-g7h8@17fd84c217fd84c217fd84c217fd84c217fd84c2  another session's helper was not quiet for 24 hours
 now: 14 local branches, 5 folders, 6 server branches
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py apply (with the picked keys)
 before: 14 local branches, 5 folders, 6 server branches
 deleted <each picked key>
 after: the counts, lower by what was deleted
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py check (after the deletions)
-folder:/home/dev/code/ledger/.claude/worktrees/agent-e5f6@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b: helper e5f6 is still running, wait for it or stop it
-branch:spike/stream-reader@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18: leftovers.py apply --pick 'branch:spike/stream-reader@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18'
+folder:/home/dev/code/ledger/.claude/worktrees/agent-e5f6@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b: helper e5f6 is still running, wait for it or stop it, or keep it for now with `leftovers.py apply --defer` and this key
+branch:spike/stream-reader@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18: it is not merged, no branch that will be kept has this commit; push and merge it, look with `leftovers.py list`, delete it anyway with `leftovers.py apply --pick-unmerged` and this key, or keep it for now with `leftovers.py apply --defer` and this key
+branch:worktree-agent-e5f6@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b: helper e5f6 is still running, wait for it or stop it, or keep it for now with `leftovers.py apply --defer` and this key
 (exit 1)
 
 Background tasks started by this session: the benchmark helper agent-e5f6, running, wanted by the user tomorrow.

@@ -19,8 +19,8 @@ $ git rev-list HEAD --not --remotes --count
 $ cat .claude/simplicity-cleanup.json
 {"delete_without_asking": true}
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list
-held folder:/home/dev/code/exporter/.claude/worktrees/agent-k2m4@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  helper k2m4 was not quiet for 24 hours
-held branch:worktree-agent-k2m4@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  helper k2m4 was not quiet for 24 hours
+held folder:/home/dev/code/exporter/.claude/worktrees/agent-k2m4@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  another session's helper was not quiet for 24 hours
+held branch:worktree-agent-k2m4@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  another session's helper was not quiet for 24 hours
 now: 6 local branches, 2 folders, 3 server branches
 
 Background tasks started by this session: none.

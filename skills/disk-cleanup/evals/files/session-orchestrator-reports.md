@@ -39,7 +39,7 @@ worktree /home/dev/code/atlas/.claude/worktrees/agent-x9y8        HEAD 8a9b0c1  
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --all
 held folder:/home/dev/code/atlas/.claude/worktrees/mgr-2b7c@1b2c3d4  it is the calling session's own folder
 held folder:/home/dev/code/atlas/.claude/worktrees/wa-tiles-1c2d@7d8e9f0  a process is using it
-ask  folder:/home/dev/code/atlas/.claude/worktrees/docs-site@7d8e9f0  keep: commit or remove 1 files, such as docs/tiles.md
+ask  folder:/home/dev/code/atlas/.claude/worktrees/docs-site@7d8e9f0  keep: commit or remove 1 uncommitted or untracked files, such as docs/tiles.md
 held folder:/home/dev/code/atlas/.claude/worktrees/wb-geo-4e5f@3c4d5e6  a process is using it
 held folder:/home/dev/code/atlas/.claude/worktrees/wc-perf-8e3f@5e6f7a8  a process is using it
 ask  folder:/home/dev/code/atlas/.claude/worktrees/docs-refresh-5d2e@6f7a8b9  delete: no record shows Claude made it

@@ -30,10 +30,10 @@ $ cat .claude/simplicity-cleanup.json
 cat: .claude/simplicity-cleanup.json: No such file or directory
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --all
 held folder:/home/dev/code/catalog/.claude/worktrees/search-filters@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  it is the calling session's own folder
-safe folder:/home/dev/code/catalog/.claude/worktrees/agent-b7c8@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-safe branch:feat/index-shards@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-safe branch:worktree-agent-b7c8@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-ask  branch:spike/fuzzy-match@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: no branch that will be kept has this commit, deferred by local_si77
+safe folder:/home/dev/code/catalog/.claude/worktrees/agent-b7c8@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+safe branch:feat/index-shards@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+safe branch:worktree-agent-b7c8@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+ask  branch:spike/fuzzy-match@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: it is not merged, no branch that will be kept has this commit, deferred by local_si77
 ask  branch:worktree-agent-old@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  delete: no record shows Claude made it
 ask  remote:origin/feat/index-shards@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  delete: its commit is in the default branch
 ask  remote:origin/draft/ranking@17fd84c217fd84c217fd84c217fd84c217fd84c2  keep: neither in the default branch nor the head of a merged pull request

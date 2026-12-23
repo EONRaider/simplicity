@@ -19,14 +19,14 @@ Filesystem     Mounted on        Avail
 $ cat .claude/simplicity-cleanup.json
 {"delete_without_asking": true}
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --own
-safe folder:/home/dev/code/atlas/.claude/worktrees/agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-safe branch:worktree-agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-ask  branch:spike/webp@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: no branch that will be kept has this commit
+safe folder:/home/dev/code/atlas/.claude/worktrees/agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+safe branch:worktree-agent-d1e2@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+ask  branch:spike/webp@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: it is not merged, no branch that will be kept has this commit
 now: 18 local branches, 5 folders, 7 server branches
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list --all
 the items above, and:
-safe branch:worktree-agent-f3a4@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  its helper has ended and its commit stays
-ask  branch:docs/tiles-guide@17fd84c217fd84c217fd84c217fd84c217fd84c2  keep: no branch that will be kept has this commit
+safe branch:worktree-agent-f3a4@90ac6e3b90ac6e3b90ac6e3b90ac6e3b90ac6e3b  its helper has ended and its commit is kept
+ask  branch:docs/tiles-guide@17fd84c217fd84c217fd84c217fd84c217fd84c2  keep: it is not merged, no branch that will be kept has this commit
 now: 18 local branches, 5 folders, 7 server branches
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py apply --own
 before: 18 local branches, 5 folders, 7 server branches

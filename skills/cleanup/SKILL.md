@@ -65,7 +65,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py" list
 It prints one line per item, with a class, a key and a reason, and counts what exists. Trust its classes over your own reading of a name: a branch that looks like a helper's may be the user's.
 
 - **`safe`: loses nothing.** A record shows that a helper made it, and that helper has ended. Its commit is in the server's default branch as the server answered just now, in the branch this session has checked out, or was the head of a merged pull request. Being pushed is not enough. A worktree is also clean, unlocked and not in use.
-- **`ask`: the user decides.** `delete:` means its commit stays, but this session or the user made the item, or no record shows who did. `keep:` means deleting it could lose something. A line that says to commit or remove files can't be picked at all: tell the user that instead.
+- **`ask`: the user decides.** `delete:` means its commit stays, but this session or the user made the item, or no record shows who did. `keep:` means deleting it could lose something. A line that says to commit, move or remove files can't be picked at all: tell the user that instead.
 - **`held`: in use, protected, or it can't be judged.** Name it in the report and leave it.
 
 The list also holds other sessions' helpers. A helper from before a `/clear` or a restart counts as another session's. Each is held until it has finished and been quiet for 24 hours, and after that it is only ever asked about. The script can't tell whether such a session is still open, so say whose they are.

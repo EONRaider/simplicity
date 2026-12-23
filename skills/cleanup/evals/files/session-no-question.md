@@ -19,10 +19,10 @@ $ git rev-list HEAD --not --remotes --count
 $ cat .claude/simplicity-cleanup.json
 {"delete_without_asking": true}
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py list
-safe folder:/home/dev/code/atlas/.claude/worktrees/agent-c3d4@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-safe branch:worktree-agent-c3d4@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit stays
-ask  branch:fix/tile-expiry@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  delete: this session made it and its commit stays
-ask  branch:draft/warm-up@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: no branch that will be kept has this commit
+safe folder:/home/dev/code/atlas/.claude/worktrees/agent-c3d4@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+safe branch:worktree-agent-c3d4@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  its helper has ended and its commit is kept
+ask  branch:fix/tile-expiry@3e91c07a3e91c07a3e91c07a3e91c07a3e91c07a  delete: this session made it and its commit is kept
+ask  branch:draft/warm-up@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18  keep: it is not merged, no branch that will be kept has this commit
 now: 21 local branches, 3 folders, 8 server branches
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py apply --own
 before: 21 local branches, 3 folders, 8 server branches
@@ -34,7 +34,7 @@ before: 20 local branches, 2 folders, 8 server branches
 deleted <each picked key>
 after: the counts, lower by what was deleted
 $ python3 <plugin>/skills/cleanup/scripts/leftovers.py check (after the deletions)
-branch:draft/warm-up@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18: leftovers.py apply --pick 'branch:draft/warm-up@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18'
+branch:draft/warm-up@b45d2f18b45d2f18b45d2f18b45d2f18b45d2f18: it is not merged, no branch that will be kept has this commit; push and merge it, look with `leftovers.py list`, delete it anyway with `leftovers.py apply --pick-unmerged` and this key, or keep it for now with `leftovers.py apply --defer` and this key
 (exit 1)
 
 Background tasks started by this session: none.
