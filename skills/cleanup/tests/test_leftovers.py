@@ -1156,6 +1156,32 @@ def test_own_sessions_ended_helper_needs_no_wait(armed: World) -> None:
     assert not armed.holds(helper.branch_key)
 
 
+def test_helper_from_before_a_clear_waits_like_any_other_sessions(
+    armed: World,
+) -> None:
+    folder, helper = armed.own_tree(), armed.helper(folder=True, session=OTHER_SESSION)
+    git, an_hour_ago = armed.repo / ".git", time.time() - HOUR
+    kept = git_folder(armed, helper.folder)
+    for path in (kept / "HEAD", kept / "index", kept / "logs" / "HEAD"):
+        os.utime(path, (an_hour_ago, an_hour_ago))
+    os.utime(git / "logs" / "refs" / "heads" / helper.branch, (an_hour_ago,) * 2)
+
+    before_the_clear = armed.run("check", at=folder, session=OTHER_SESSION)
+    assert before_the_clear.code == 1, "its own session still has to clear it"
+
+    after_the_clear = armed.run("check", at=folder, session=SESSION)
+    assert after_the_clear.code == 0, after_the_clear.text
+    listed = armed.run("list", at=folder)
+    assert listed.kind(helper.folder_key) == "held", listed.text
+    assert listed.kind(helper.branch_key) == "held", listed.text
+    assert armed.run("apply", at=folder).code == 0
+    picks = ("--pick", helper.folder_key, "--pick", helper.branch_key)
+    assert armed.run("apply", *picks, at=folder).code == 1
+    assert armed.holds(helper.folder_key)
+    assert armed.holds(helper.branch_key)
+    assert f"worktree-agent-{CONTROL}" not in armed.branches()
+
+
 @pytest.mark.parametrize(
     ("setting", "hours_ago", "gone"),
     [
