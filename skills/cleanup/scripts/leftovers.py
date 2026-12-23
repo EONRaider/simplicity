@@ -17,7 +17,6 @@ that git calls unchanged.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import io
 import json
 import os
@@ -31,7 +30,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
 
 DEFAULTS: dict[str, Any] = {
     "delete_without_asking": False,
@@ -69,8 +67,7 @@ ENVIRONMENT |= {"GIT_GRAFT_FILE": os.devnull, "GIT_NO_LAZY_FETCH": "1"}
 # Settings that could hide a file from git or change what it prints.
 OVERRIDES = ["core.fsmonitor=false", "core.ignoreCase=false", "core.checkStat=default"]
 OVERRIDES += ["core.trustctime=true", "status.showUntrackedFiles=all"]
-OVERRIDES += ["color.ui=false", "color.status=false", "color.branch=false"]
-OVERRIDES += ["column.ui=never", "advice.graftFileDeprecated=false"]
+OVERRIDES += ["advice.graftFileDeprecated=false"]
 
 
 class CommandError(ChildProcessError):
@@ -149,7 +146,7 @@ class Verdict:
 
     kind: str
     reason: str
-    advice: str = "-"
+    advice: str = ""
     fixed: bool = False
 
 
@@ -603,23 +600,6 @@ class Cleanup:
                     made.add(move[2])
         return made
 
-    def is_this(self, remote: str) -> bool:
-        """Say whether a remote's address leads back to this repository."""
-        address = "\n".join(git(self.top, "ls-remote", "--get-url", "--", remote))
-        if address.startswith("file://"):
-            address = "/" + address.removeprefix("file://").partition("/")[2]
-            address = unquote(address, errors="surrogateescape")
-        elif ":" in address.partition("/")[0]:
-            return False
-        for path in (address, f"{address}.git"):
-            place = os.path.join(self.top, path)
-            words = ("rev-parse", "--path-format=absolute", "--git-common-dir")
-            try:
-                return self.common.samefile("\n".join(git(place, *words)))
-            except CommandError:
-                continue
-        raise CommandError(f"{address} is no repository that can be read")
-
     def ask_servers(self) -> tuple[dict[tuple[str, str], str], dict[str, str], str]:
         """Return the servers' branches, default branches, and how many there are."""
         heads: dict[tuple[str, str], str] = {}
@@ -628,9 +608,6 @@ class Cleanup:
         for remote in self.remotes:
             words = ("ls-remote", "--symref", "--", remote, "HEAD", "refs/heads/*")
             try:
-                if self.is_this(remote):
-                    say(f"remote {remote} is this repository, nothing on it counts")
-                    continue
                 lines = git(self.top, *words, seconds=NETWORK_SECONDS)
             except CommandError as error:
                 say(f"server {remote} did not answer, nothing on it counts: {error}")
@@ -673,11 +650,7 @@ class Cleanup:
                 self.merged = self.ask_pulls(base)
             except CommandError as error:
                 say(f"gh gave no answer, so no pull request counts: {error}")
-        self.stays = {
-            commit
-            for (_, name), commit in self.heads.items()
-            if not self.is_temporary(name)
-        }
+        self.stays = {*self.online.values()}
         if self.state.own.branch:
             self.stays.add(self.state.own.head)
         return total
@@ -831,9 +804,7 @@ class Cleanup:
             return Verdict("safe", "its helper has ended and its commit stays")
         if name not in self.made_here:
             return Verdict("ask", "no record shows Claude made it", "delete")
-        if self.on_main:
-            return Verdict("ask", "made in the main checkout, maybe by you", "delete")
-        return Verdict("safe", "this session made it and its commit stays")
+        return Verdict("ask", "this session made it", "delete")
 
     def survey(self) -> dict[str, Verdict]:
         """Judge everything the options cover, folders first."""
@@ -884,7 +855,8 @@ class Cleanup:
         total = self.settle()
         for key, verdict in self.survey().items():
             mark = f", deferred by {self.deferred[key]}" if key in self.deferred else ""
-            say(f"{verdict.kind:4} {key}  {verdict.advice}: {verdict.reason}{mark}")
+            advice = f"{verdict.advice}: " if verdict.advice else ""
+            say(f"{verdict.kind:4} {key}  {advice}{verdict.reason}{mark}")
         self.count("now", total)
         return 0
 
@@ -908,7 +880,7 @@ class Cleanup:
             say(f"refused {key}: {reason}")
 
         going = [x for x in dict.fromkeys(picks) if x not in refused]
-        if self.settings["delete_without_asking"]:
+        if self.options.own and self.settings["delete_without_asking"]:
             left = {*self.deferred, *picks, *defers}
             safe = [x for x, verdict in items.items() if verdict.kind == "safe"]
             going += [x for x in safe if x not in left]
@@ -1035,12 +1007,8 @@ class Cleanup:
         state, own = self.state, self.state.own
         found: dict[str, str] = {}
         sent: set[str] = set()
-        mirrors: set[str] = set()
-        for remote in self.remotes:
-            with contextlib.suppress(CommandError):  # one that can't be read counts
-                mirrors |= {remote} if self.is_this(remote) else set()
-        for (remote, name), commit in state.tracking.items():
-            if remote not in mirrors and not self.is_temporary(name):
+        for (_, name), commit in state.tracking.items():
+            if not self.is_temporary(name):
                 sent.add(commit)
         if own.head.strip("0") and self.loose({own.head}, sent):
             key = state.key(own.branch) if own.branch else own.key
