@@ -47,10 +47,11 @@ Run only read-only commands in this step.
 - **Build output** inside those worktrees: `target/`, `node_modules/`, `.venv/`, `dist/`, `build/` and tool caches such as `.next/`, `.turbo/` or `__pycache__/`. Count only folders that `git check-ignore -q <path>` reports as ignored.
 - **Scratch**: this session's scratchpad or temp folders, named in the conversation or in the session's environment.
 - **Containers, images, volumes, databases**: run `command -v docker podman` first. If neither is installed, skip this line and say "Docker and Podman aren't installed: container steps skipped." Otherwise use `docker ps -a`, `docker images --filter dangling=true`, `docker volume ls`, and for databases the commands this session ran (`createdb`, `CREATE DATABASE`).
-- **Leftovers**: `python3 "${CLAUDE_SKILL_DIR}/../cleanup/scripts/leftovers.py" list --all`, after a `git fetch`, in each repository this session touched. It lists every local branch, helper worktree and server branch, and what is in the notes and temporary folders the project's settings name, each with a class (`safe`, `ask` or `held`), a key and a reason. Items a session deferred earlier are listed again.
+- **Leftovers**: `python3 "${CLAUDE_SKILL_DIR}/../cleanup/scripts/leftovers.py" list --all`, after a `git fetch`, in each repository this session touched. It lists every local branch, every worktree and every branch on the server, each with a class (`safe`, `ask` or `held`), a key and a reason. Items a session deferred earlier are listed again.
+- **Notes and temporary folders**: only the ones the project's instructions or the conversation name. List each with `ls -la <absolute path>` and measure its entries with `du`, as above.
 - **Tool caches**: `~/.cache/pip`, `~/.cache/go-build`, `~/.npm/_cacache`, `~/.cargo/registry`, `~/.gradle/caches` and the like, when they exist.
 
-Never a candidate: a repository's main checkout, a live session's notes or side-notes folder, a memory directory, session transcripts, the app's own data folder, and anything outside the kinds above. Notes in a folder the project's settings name are candidates only when they fail the test in `cleanup`'s step 3b: no named next step reads them, nothing in them would have to be measured or decided again, and nothing cites them. A copy of a repository or build output inside a notes folder is not a note.
+Never a candidate: a repository's main checkout, a live session's notes or side-notes folder, a memory directory, session transcripts, the app's own data folder, and anything outside the kinds above. Notes in a folder the project's instructions name are candidates only when they fail the test in `cleanup`'s step 3b: no named next step reads them, nothing in them would have to be measured or decided again, and nothing cites them. A copy of a repository or build output inside a notes folder is not a note.
 
 ## 2. Ownership decides scope
 
@@ -101,7 +102,15 @@ If an item's path is a symlink, or `realpath` resolves it outside the root it wa
 
 Below the table, give the free space per filesystem and the sum of the "delete" rows in bytes.
 
-**Least destructive method first.** Offer a worktree's build output before the worktree itself. Remove a branch, or a helper's worktree with its branches, only with `leftovers.py apply`, passing `--all` and each picked key as `--pick '<key>'`. It checks each one again, writes a restore line first and refuses one that changed. Remove any other worktree with `git -C <repository> worktree remove <absolute path>`, never `--force`, and keep its branch. Delete a server branch only with the command the script prints. Clean a tool cache with its own command (`pip cache purge`, `go clean -cache`). Remove Docker objects one at a time by name or id (`docker rm`, `docker image rm`, `docker volume rm`), and drop a database with `dropdb <name>`. Never run a prune of any kind, and never delete a branch in any other way.
+**Least destructive method first.** Offer a worktree's build output before the worktree itself. Remove a branch, or a helper's worktree with its branches, only with `leftovers.py apply`, passing `--all` and each picked key as `--pick '<key>'`. It checks each one again, writes a restore line first and refuses one that changed. Remove any other worktree with `git -C <repository> worktree remove <absolute path>`, never `--force`, and keep its branch. Delete each note or temporary entry the user picked with one `rm -rf -- <literal absolute path>`.
+
+**A branch on the server** may be offered for deletion only when the script's reason is that its commit is in the default branch, or that it was the head of a merged pull request. Never offer one whose reason is "neither": a local branch may just have been deleted because that server branch still holds its commits. Name it in the report instead. The script can't delete one, and refuses a `remote:` key. For each one the user picked, take `<remote>`, `<branch>` and `<commit>` from its key `remote:<remote>/<branch>@<commit>` and run one command, which fails if the branch has moved:
+
+```bash
+git push --force-with-lease='<branch>:<commit>' '<remote>' ':refs/heads/<branch>'
+```
+
+If it is refused or fails, report that and don't try another way. Such a branch is always asked about, whatever the project's settings say. Clean a tool cache with its own command (`pip cache purge`, `go clean -cache`). Remove Docker objects one at a time by name or id (`docker rm`, `docker image rm`, `docker volume rm`), and drop a database with `dropdb <name>`. Never run a prune of any kind, and never delete a branch in any other way.
 
 **The question.** Ask through AskUserQuestion, at most four questions in one call:
 

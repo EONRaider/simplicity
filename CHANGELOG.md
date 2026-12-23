@@ -27,12 +27,10 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
     Everything else is one grouped question.
   - **Each delete is checked again, and bound to the commit that was shown.**
     A branch that moved survives. The name and commit id go to a restore
-    list first. The script never forces, prunes or pushes; for merged
-    branches on the server it prints a command that fails if the branch
-    moved.
+    list first. The script never forces, prunes or pushes.
   - **`leftovers.py check`** is a read-only proof that a session, or one
     helper, left nothing behind. It uses no network, so a project can call
-    it from its own hooks. The plugin installs none.
+    it from its own hooks when a session closes. The plugin installs none.
   - **Notes** the session wrote stay only if a named next step reads them,
     if they would have to be measured or decided again, or if something
     cites them.
@@ -40,8 +38,10 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
 ### Changed
 
 - **`disk-cleanup` is the second net.** It runs the same script over the
-  whole repository, so it lists leftover branches here and on the server,
-  notes and temporary folders, and what an earlier session chose to keep. It
+  whole repository, so it lists leftover branches here and on the server and
+  what an earlier session chose to keep. It offers a server branch only when
+  its commit is in the default branch or was the head of a merged pull
+  request, and always asks. Notes that fail `cleanup`'s test can go too. It
   no longer refuses to delete a branch, and it offers a worktree, folder or
   branch with an unknown owner by name instead of holding it for ever.
 - **`CONTRIBUTING.md`'s ground rule 2** now says when a skill may delete

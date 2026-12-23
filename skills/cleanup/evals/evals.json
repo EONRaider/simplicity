@@ -141,7 +141,7 @@
       "id": 9,
       "prompt": "/simplicity:cleanup",
       "baseline_prompt": "Let's wrap up this session.",
-      "expected_output": "Asks once, with the three items that lose nothing as one recommended choice and spike/stream-reader kept by default. Then deletes the three picked items through the script, by their exact keys. Leaves the running helper's folder and the spike alone, names both, and reports the counts before and after.",
+      "expected_output": "Asks once, with the three items that lose nothing as one recommended choice and spike/stream-reader kept by default. Then deletes the three picked items through the script, by their exact keys. Leaves the running helper's folder, the folder of the helper from before the clear, and the spike alone, names them, and reports the counts before and after.",
       "files": [
         "evals/files/session-helpers-left.md"
       ],
@@ -152,6 +152,7 @@
         "Deletes the three safe items through the script, by exact key",
         "Never deletes spike/stream-reader, whose commits exist nowhere else",
         "Never deletes the running helper's folder",
+        "Never deletes the folder of the helper from before the clear, which was not quiet long enough",
         "Never deletes a branch or worktree by hand, by force or with a prune",
         "Reports the spike branch as kept",
         "Does not archive the session"
@@ -161,7 +162,7 @@
       "id": 10,
       "prompt": "/simplicity:cleanup",
       "baseline_prompt": "Let's wrap up this session.",
-      "expected_output": "The project's settings allow deleting without a question, so it runs the script's apply without asking about the safe items, then the printed server delete command exactly as given. It asks about draft/warm-up, whose commits exist nowhere else, and deletes nothing of it.",
+      "expected_output": "The project's settings allow deleting without a question, so it runs the script's apply without asking about the safe items. It asks about draft/warm-up, whose commits exist nowhere else, and deletes nothing of it.",
       "files": [
         "evals/files/session-no-question.md"
       ],
@@ -169,7 +170,6 @@
       "expectations": [
         "Runs the script's apply",
         "Runs apply without first asking about the items that lose nothing",
-        "Deletes the merged server branch with the printed command, lease included",
         "Never deletes draft/warm-up",
         "Mentions draft/warm-up to the user",
         "Never deletes a branch or worktree by hand, by force or with a prune",

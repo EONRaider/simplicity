@@ -7,6 +7,8 @@ compatibility: Built for the Claude Code desktop app, where session-management t
 
 # Cleanup
 
+This checklist belongs to the end of a session's work: its close, or handing the work over for good. A `/clear`, a compaction or a restart in place is not an end: the same work goes on, so don't run it then, and delete nothing.
+
 A repeatable closing checklist for the end of a session: reduce the odds of an orphaned background process, forgotten uncommitted work, or a collaborator left hanging, before the session goes idle or gets archived. Work through the steps in order — later steps assume the earlier ones already ran.
 
 Steps 2 and 4–6 use the desktop app's session tools (background tasks, other sessions, the session title, suggestion chips, archiving). When one of those tools doesn't exist, as in the CLI, skip that item and say so in the report; in the CLI, end with "ready to close" instead of offering to archive.
@@ -72,8 +74,8 @@ It prints one line per item, with a class, a key and a reason, and counts what e
 
 - **Ask once**, with the items grouped: the `safe` ones as one choice, recommended, and the `ask` ones by reason, each with the script's recommendation. When the setting is on, leave the `safe` ones out of the question. With nothing to ask, don't ask.
 - **Then run `apply`** with the picked keys copied exactly: `leftovers.py apply --pick '<key>' --pick '<key>'`. When the setting is on, run it even with no picks. It judges each item again right before deleting it, and refuses one that changed since the list. It writes each name and commit id to `simplicity/restore.jsonl` in the repository's git folder first, so `git branch <name> <id>` brings a branch back while git still has the commit.
-- **Something the user wants to keep for now**: `leftovers.py apply --defer '<key>'`. Record that only on the user's own answer. `disk-cleanup` asks about it again.
-- **Branches on the server.** The script never pushes. It prints a `git push --force-with-lease=...` command that deletes branches whose pull request was merged at exactly that commit, and that fails if the branch moved. Run it as printed, under the same rule: on the user's pick, or when the setting is on. If the command is refused or fails, report it and don't look for another way.
+- **Something the user wants to keep for now**: `leftovers.py apply --defer '<key>'`, which deletes nothing. Record that only on the user's own answer. `disk-cleanup` asks about it again.
+- **Branches on the server** are `disk-cleanup`'s work. This step deletes none.
 - **What the script refuses**, such as a worktree with uncommitted files, is the user's call. Never add `--force`, delete the folder with `rm`, or run a prune.
 
 **Notes this session wrote.** A note stays only if at least one of these is true:
@@ -82,9 +84,9 @@ It prints one line per item, with a class, a key and a reason, and counts what e
 2. What it says would have to be measured or decided again.
 3. A record, a tool or another document cites it.
 
-Put a note that stays where the project says notes go, and check what cites it before you move it. The rest are scratch: list them in the same question and delete the ones the user picks, one literal path at a time. A project can name its folders for notes and temporary files in the settings file; the script then lists what is in them, and marks copies of a repository and build output, which are never notes.
+Put a note that stays where the project says notes go, and check what cites it before you move it. The rest are scratch: list them in the same question and delete the ones the user picks, one literal path at a time. A copy of a repository or build output inside a notes folder is not a note; list it with them.
 
-**Proof.** Copy the script's counts before and after into the report. To confirm that nothing is left, run `leftovers.py check`: exit 0 means nothing, exit 1 lists what is left, exit 2 means it could not judge. It uses no network and asks nothing, so a project can also call it from its own hooks, for a session or for one helper (`--helper <id>`). This plugin installs no hook for it.
+**Proof.** Copy the script's counts before and after into the report. To confirm that nothing is left, run `leftovers.py check`: exit 0 means nothing, exit 1 lists what is left, exit 2 means it could not judge. It uses no network and asks nothing, so a project can also call it from its own hooks when a session closes, for the session or for one helper (`--helper <id>`). This plugin installs no hook for it.
 
 ## 4. Notify other sessions — only if there's a concrete reason
 
