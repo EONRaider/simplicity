@@ -64,7 +64,7 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
 
 ### Evidence
 
-- **Tests:** 533 for `leftovers.py`, from 80 test functions, and 162
+- **Tests:** 536 for `leftovers.py`, from 81 test functions, and 162
   for the other helpers; all pass on Linux. They run on throwaway
   repositories and a throwaway home directory. The macOS run is CI's.
 - **A dry run** of `list --all` on a working repository with 242 local

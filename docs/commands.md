@@ -127,7 +127,7 @@ Puts the session on hold when you stop for the day, so you can pick the same wor
 
 Runs an end-of-session checklist before the session goes idle or gets archived. It flags uncommitted, unpushed or stashed work without touching it, stops background tasks this session started, removes scratch files, and offers to archive the session. It also stops the containers this session started and lists the containers, volumes and databases it created, deleting one only when you name it. It never prunes and never touches a container or database that was already there. It isn't for cleaning up code.
 
-It also lists what the session and its helper agents left in git: the helpers' worktrees, the branches they started on and the branches they made. It deletes none of them. A script, which only reads, sorts each one:
+It also lists what the session and its helper agents left in git: the helpers' worktrees, the branches they started on and the branches they made. It deletes none of them. A script, which deletes nothing, sorts each one:
 
 | Class | Meaning |
 |---|---|
@@ -144,7 +144,7 @@ Notes the session wrote stay only if a named next step reads them, if what they 
 - `cleanup`'s session steps (stopping background tasks, messaging other sessions, retitling, archiving) use the desktop app's session tools. In the CLI it skips them, says so, and ends at "ready to close".
 - Before it offers to archive, it checks this session's side sessions. One that shares this session's folder would be archived along with it, and its folder removed, so it doesn't offer and says why. Otherwise, once you agree, it detaches each side session so it lives on, then archives.
 - `cleanup` doesn't measure disk or delete build output and worktrees. For that, run `disk-cleanup`, which keeps `cleanup`'s rules for containers, volumes and databases.
-- Look inside a worktree before you remove it.
+- Look inside a worktree before you remove it: ignored build output goes with it. A folder that git ignores and that is named like build output (`build`, `target`, `dist` and the like) counts as that, whatever it holds, except for files that look like keys or settings and for other repositories.
 - A commit that is only pushed doesn't count as kept: a backup remote, or a branch someone deletes later, would otherwise be taken for a lasting copy.
 - A squash-merged branch counts as merged only when GitHub shows a pull request merged at exactly that commit, which needs `gh`.
 - Commits that only the reflog holds, such as the version before an amend, a reset or a rebase, are not looked at, and stashes are step 1's.

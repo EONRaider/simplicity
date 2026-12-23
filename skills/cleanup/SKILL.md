@@ -64,7 +64,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py" list
 
 It prints one line per item, with a class, a key and a reason, and counts what exists. Trust its classes over your own reading of a name: a branch that looks like a helper's may be the user's.
 
-- **`safe`: its commits are kept.** A record shows that a helper made it, and that helper has ended. Its commit is in the server's default branch as the server answered just now, in the branch this session has checked out, or was the head of a merged pull request. Being pushed is not enough.
+- **`safe`: its commits are kept.** A record shows that a helper made it, and that helper has ended. Its commit is in the server's default branch as the server answered just now, in the branch this session has checked out, or was the head of a merged pull request. Being pushed is not enough. A worktree called `safe` may still hold ignored build output, which would go with it.
 - **`ask`: the user decides.** `delete:` means its commit stays, but this session or the user made the item, or no record shows who did. `keep:` means that something in it may be found nowhere else.
 - **`held`: in use, protected, or it can't be judged.**
 
