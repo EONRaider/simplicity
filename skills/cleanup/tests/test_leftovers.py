@@ -845,6 +845,32 @@ def test_helpers_folder(folder_rows: dict[str, Found], case: str) -> None:
     assert_verdict(folder_rows[case], (FOLDERS | NO_RULES)[case][0])
 
 
+# Row: the repository's rules, an output folder's own ignored rules, and a file.
+OWN_RULES = {
+    "own-rules-for-some-files": ("", "build", ".gitignore\n*.sqlite", "d.sqlite"),
+    "own-rules-for-a-cache": (".*\n*.csv", "analysis/target", "cache/", "d.csv"),
+    "own-rules-for-objects": (
+        "private/\n.gitignore",
+        "build",
+        "*.o",
+        "private/n.txt",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", OWN_RULES)
+def test_output_folder_whose_own_rules_spare_something_is_not_all_output(
+    w: World, case: str
+) -> None:
+    rules, folder, own, file = OWN_RULES[case]
+    (w.git_dir / "info" / "exclude").write_text(f".claude/\n{rules}\n")
+    helper = w.helper(w.id("norules"))
+    write(f"{folder}/.gitignore", f"{own}\n")(w, helper)
+    write(f"{folder}/{file}")(w, helper)
+    assert w.git("status", "--porcelain", at=helper.folder) == ""
+    assert_verdict(judge(w, {"folder": helper.folder_key})["folder"], "unsaved")
+
+
 @pytest.mark.parametrize("tie", ["cwd", "stdin"])
 def test_folder_a_process_uses_is_held(w: World, tie: str) -> None:
     helper = w.helper()
