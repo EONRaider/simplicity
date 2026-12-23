@@ -44,20 +44,28 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
 
 ### Known faults
 
-- An ignored file in a folder that is merely named like build output
-  (`build`, `target`, `dist`), and isn't ignored itself, is taken for build
-  output. A worktree holding one can be listed as `safe`. Look inside a
-  worktree before you remove it.
 - Without a known default branch (`refs/remotes/origin/HEAD`), `check` calls
   merged work "not merged".
 - Once a helper's worktree is gone, the other branches it made count as
   yours: `list` shows them only with `--all`, and `check` doesn't name them.
 - `check --helper` doesn't see unsaved files when the helper worked in
   another helper's worktree.
+- **Gaps in the tests.** The last review planted 33 bugs of its own, and the
+  tests missed ten. The code is right in all ten, and two of them went with
+  the deleting part. For these eight no test would notice a later mistake:
+  - a server on this computer that can't be examined doesn't count
+  - "no end recorded" doesn't hide that a branch isn't merged
+  - only the server's own `HEAD` names its default branch
+  - `list --own` leaves out what another session's helper also made
+  - a branch this session made is named as such
+  - an unreadable record makes that session's other items unsafe
+  - `GH_REPO` in the environment is ignored
+  - a folder that belongs to another repository isn't judged
 
 ### Evidence
 
-- **Tests:** TESTS_PLACEHOLDER; all pass on Linux. They run on throwaway
+- **Tests:** 533 for `leftovers.py`, from 80 test functions, and 162
+  for the other helpers; all pass on Linux. They run on throwaway
   repositories and a throwaway home directory. The macOS run is CI's.
 - **A dry run** of `list --all` on a working repository with 242 local
   branches and 63 worktrees took 8 seconds and changed nothing. It called 51

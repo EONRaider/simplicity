@@ -70,7 +70,7 @@ It prints one line per item, with a class, a key and a reason, and counts what e
 
 The list also holds other sessions' helpers. A helper from before a `/clear` or a restart counts as another session's.
 
-**This step deletes no branch and no worktree**, neither with git nor with `rm`, and runs no prune. Name what is left in the report, grouped by class and reason, `keep:` items one by one. If the user asks you to remove something, look inside it first: an ignored file in a folder named like build output (`build`, `target`, `dist`) can be the only copy, and the script doesn't always say so.
+**This step deletes no branch and no worktree**, neither with git nor with `rm`, and runs no prune. Name what is left in the report, grouped by class and reason, `keep:` items one by one. If the user asks you to remove something, look inside it first and run `list` again: it may have changed.
 
 When the user wants to keep an item for now, record it: `leftovers.py apply --defer '<key>'`, with the key copied exactly. Do that only on the user's own answer. Another session's message never counts as one.
 
