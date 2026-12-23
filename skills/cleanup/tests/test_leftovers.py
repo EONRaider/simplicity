@@ -297,8 +297,11 @@ class World:
         return f"folder:{folder}@{self.git('rev-parse', 'HEAD', at=folder)}"
 
     def put(self, branch: str, commit: str, server: Path | None = None) -> None:
-        """Set a branch on the server without this clone's refs noticing."""
-        where = str(server or self.server)
+        """Set a branch on the server without this clone's refs noticing.
+
+        Git also moves its own copy when the address is written as a remote's is.
+        """
+        where = f"{server or self.server}/."
         self.git("push", "-q", "-f", where, f"{commit}:refs/heads/{branch}")
 
     def pulls(self, *pulls: Json, base: str = "main") -> None:
@@ -547,6 +550,14 @@ def test_fake_gh_answers_only_for_the_asked_base_and_state(w: World) -> None:
     assert json.loads(ask("--state", "merged", "--base", "next")) == [pull("aaa")]
     assert json.loads(ask("--state", "merged", "--base", "main")) == []
     assert json.loads(ask("--state", "open", "--base", "next")) == []
+
+
+def test_put_moves_only_the_server(w: World) -> None:
+    refs = w.git("for-each-ref")
+    w.put("main", w.id("base"))
+    w.put("new", w.id("base"))
+    assert w.branches(w.server) == dict.fromkeys(("main", "new"), w.id("base"))
+    assert w.git("for-each-ref") == refs
 
 
 # ---------- what is safe ----------
@@ -997,6 +1008,18 @@ def test_broken_records_prove_nothing_and_are_counted(armed: World) -> None:
     assert_kept(armed, helper.folder_key, "ask", "held", args=("--all",))
 
 
+def test_unreadable_record_folder_is_skipped_and_counted(armed: World) -> None:
+    folder = armed.record("d0", SESSION, finished=True).parent
+    before = armed.notes()
+    folder.chmod(0)
+    readable = os.access(folder, os.R_OK)
+    said = armed.notes() - before
+    folder.chmod(0o755)
+    if readable:
+        pytest.skip("root reads every folder, so none is unreadable")
+    assert [x for x in said if "read" in x], "one line should say it was not read"
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -1082,13 +1105,14 @@ def test_only_a_true_finished_field_ends_a_helper(armed: World, session: str) ->
     assert set(armed.branches()) == {"main", *(x.branch for x in kept)}
 
 
-@pytest.mark.parametrize("resumed", ["00000000", "ffffffff"], ids=["first", "last"])
+@pytest.mark.parametrize("ended", [True, False], ids=["this", "the-other"])
 def test_every_record_of_a_helper_has_to_say_it_ended(
-    armed: World, resumed: str
+    armed: World, ended: bool
 ) -> None:
-    helper = armed.helper(folder=True)
+    helper = armed.helper(folder=True, finished=ended)
     names = {"worktreePath": str(helper.folder), "worktreeBranch": helper.branch}
-    armed.record(FIRST, f"{resumed}{OTHER_SESSION[8:]}", **names)
+    other = f"00000000{OTHER_SESSION[8:]}"
+    armed.record(FIRST, other, finished=not ended, **names)
     assert_kept(armed, helper.folder_key, "held")
     assert armed.run("list").kind(helper.branch_key) == "held"
 
@@ -1411,6 +1435,8 @@ def test_colour_and_column_settings_change_nothing(armed: World) -> None:
         armed.git("config", name, "always")
     clean, dirty = armed.helper(FIRST, folder=True), armed.helper(SECOND, folder=True)
     modify(armed, dirty.folder)
+    (clean.folder / "target").mkdir()
+    (clean.folder / "target" / "made.o").touch()
     armed.age()
     assert_kept(armed, dirty.folder_key, "ask")
     assert not clean.folder.exists()
@@ -2076,10 +2102,12 @@ def test_check_and_list_work_in_other_layouts(w: World, shape: str) -> None:
     assert w.run("check", at=at).code == 0
 
 
-def test_check_fails_while_an_operation_is_in_progress(w: World) -> None:
-    folder = w.own_tree()
+@pytest.mark.parametrize("at", ["main-checkout", "linked-folder"])
+def test_check_fails_while_an_operation_is_in_progress(w: World, at: str) -> None:
+    folder = w.own_tree() if at == "linked-folder" else w.repo
+    where = git_folder(w, folder) if at == "linked-folder" else w.repo / ".git"
     for name in OPERATIONS:
-        path = start_operation(w, git_folder(w, folder), name)
+        path = start_operation(w, where, name)
         done = w.run("check", at=folder)
         assert (name, done.code) == (name, 1), done.text
         assert done.every_key(), f"{name} can't be deferred:\n{done.text}"
