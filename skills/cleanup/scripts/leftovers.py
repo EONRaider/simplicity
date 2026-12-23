@@ -17,8 +17,8 @@ that git calls unchanged.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
-import itertools
 import json
 import os
 import re
@@ -26,7 +26,6 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -113,10 +112,6 @@ class Folder:
     @property
     def key(self) -> str:
         return f"folder:{self.path}@{self.head}"
-
-    @property
-    def files_key(self) -> str:
-        return f"files:{self.path}@{self.head}"
 
 
 @dataclass(frozen=True)
@@ -228,14 +223,9 @@ def missing(path: str) -> bool:
     return False
 
 
-def walk(path: str) -> Iterator[tuple[str, list[str]]]:
-    """Yield each folder below and including ``path`` with the names in it."""
-
-    def stop(error: OSError) -> None:
-        raise error
-
-    for top, folders, files in os.walk(path, onerror=stop):
-        yield top, folders + files
+def fail(error: OSError) -> None:
+    """Let ``os.walk`` stop at a folder it can't read instead of skipping it."""
+    raise error
 
 
 def read_object(path: Path) -> dict[str, Any]:
@@ -293,17 +283,13 @@ def read_record(path: Path, session: str) -> Record:
     """Read one helper's record."""
     values = read_object(path)
     name = path.name.removesuffix(".meta.json")
-    folder, branch = values.get("worktreePath"), values.get("worktreeBranch")
+    folder, branch = str(values.get("worktreePath")), values.get("worktreeBranch")
     return Record(
         source=path,
         id=name.removeprefix("agent-"),
         session=session,
-        folder=folder
-        if isinstance(folder, str) and folder.rpartition("/")[2] == name
-        else "",
-        branch=branch
-        if isinstance(branch, str) and branch == f"worktree-{name}"
-        else "",
+        folder=folder if folder.rpartition("/")[2] == name else "",
+        branch=f"worktree-{name}" if branch == f"worktree-{name}" else "",
         finished=values.get("finished") is True,
     )
 
@@ -378,25 +364,40 @@ def open_paths() -> set[str]:
     return found
 
 
-def unsaved(path: str) -> tuple[list[str], list[str]]:
+def git_in(path: str, git_folder: Path, *args: str) -> list[str]:
+    """Run git on exactly this folder, even if a setting names another one."""
+    return git(path, f"--git-dir={git_folder}", f"--work-tree={path}", *args, "-z")
+
+
+def unsaved(path: str, git_folder: Path) -> tuple[list[str], list[str]]:
     """Return a folder's uncommitted or untracked files, and its ignored ones."""
-    words = ("--porcelain", "-z", "--no-renames", "--untracked-files=all")
-    lines = git(path, "status", *words, "--ignored=matching")
+    words = ("--porcelain", "--no-renames", "--untracked-files=all")
+    lines = git_in(path, git_folder, "status", *words, "--ignored=matching")
     changed = [x[3:] for x in lines if not x.startswith("!!")]
     return changed, [x[3:] for x in lines if x.startswith("!!")]
 
 
-def is_build_output(path: str, entry: str, tracked: list[str]) -> bool:
-    """Say whether an ignored entry holds nothing but what a build can make again."""
-    name = entry.rstrip("/").rpartition("/")[2]
-    if not entry.endswith("/") or name not in BUILD_OUTPUT:
-        return False
-    if any(x.startswith(entry) for x in tracked):
-        return False
-    inside = walk(f"{path}/{entry}")
-    if name in ("node_modules", ".venv"):
-        inside = itertools.islice(inside, 1)
-    return not any(SECRET.fullmatch(x) for _, names in inside for x in names)
+def look_inside(path: str, outputs: set[str]) -> str:
+    """Name what a folder holds that git's own lists don't show, if anything.
+
+    Args:
+        path: The folder.
+        outputs: The build output folders in it, which may still hold secrets.
+    """
+    unseen, output = {*outputs}, ""
+    for top, folders, files in os.walk(path, onerror=fail):
+        names = {*folders, *files}
+        if top != path and (".git" in names or {"HEAD", "objects", "refs"} <= names):
+            return f"another repository is in {top}"
+        if top in outputs:
+            unseen.remove(top)
+            output = top
+        packages = os.path.basename(output) in ("node_modules", ".venv")
+        if top == output or (not packages and top.startswith(f"{output}/")):
+            for name in names if output else ():
+                if SECRET.fullmatch(name):
+                    return f"{top}/{name} may be found nowhere else"
+    return f"{min(unseen)} could not be looked at" if unseen else ""
 
 
 def obstacle(path: str, git_folder: Path) -> Verdict | None:
@@ -404,24 +405,22 @@ def obstacle(path: str, git_folder: Path) -> Verdict | None:
     kept = {*os.listdir(git_folder)}
     if kept & OPERATIONS:
         return held(f"{min(kept & OPERATIONS)} shows an operation in progress")
-    lines = git(path, "ls-files", "-v", "--stage", "-z")
+    lines = git_in(path, git_folder, "ls-files", "-v", "--stage")
     index = [(x[0], x.split()[1], x.partition("\t")[2]) for x in lines]
     if "modules" in kept or any(mode == "160000" for _, mode, _ in index):
         return held("it has a submodule")
-    changed, ignored = unsaved(path)
+    changed, ignored = unsaved(path, git_folder)
     if changed:
         return keep(f"commit or remove {some(changed)}", fixed=True)
-    tracked = [name for _, _, name in index]
     for entry in ignored:
-        if not is_build_output(path, entry, tracked):
+        output = entry.endswith("/") and os.path.basename(entry[:-1]) in BUILD_OUTPUT
+        if not output or any(name.startswith(entry) for _, _, name in index):
             return keep(f"{entry} is ignored and may be found nowhere else", fixed=True)
     for tag, _, name in index:
         if tag.islower() or (tag == "S" and not missing(f"{path}/{name}")):
             return keep(f"git was told to overlook changes in {name}", fixed=True)
-    for top, names in walk(path):
-        bare = {"HEAD", "objects", "refs"} <= {*names}
-        if top != path and (bare or ".git" in names):
-            return keep(f"another repository is in {top}", fixed=True)
+    if found := look_inside(path, {f"{path}/{entry[:-1]}" for entry in ignored}):
+        return keep(found, fixed=True)
     return None
 
 
@@ -448,11 +447,10 @@ class Cleanup:
         self.remotes = git(self.top, "remote")
         self.notes = self.common / "simplicity"
         self.deferred = self.read_deferred()
-        self.on_check: bool = options.command == "check"
         whose, helper = None, options.helper
         if helper is not None:
             helper = helper.removeprefix("agent-")
-        elif self.on_check:
+        elif options.command == "check":
             whose = self.session
             if not whose:
                 raise CannotRunError("there is no session id and no --helper")
@@ -510,10 +508,10 @@ class Cleanup:
             warn(f"{damaged} lines of deferred.jsonl can't be read and do not count")
         return found
 
-    def append(self, name: str, lines: list[dict[str, str]]) -> None:
-        """Put lines at the end of one of this script's own files, on disk."""
+    def append(self, name: str, line: dict[str, str]) -> None:
+        """Put a line at the end of one of this script's own files, on disk."""
         stamp = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        text = "".join(json.dumps(stamp | line) + "\n" for line in lines)
+        text = json.dumps(stamp | line) + "\n"
         self.notes.mkdir(exist_ok=True)
         with (self.notes / name).open("ab+", buffering=0) as handle:
             if handle.seek(0, os.SEEK_END):
@@ -864,13 +862,14 @@ class Cleanup:
         if remote not in self.landed:
             ids = {x for (where, _), x in self.heads.items() if where == remote}
             self.landed[remote] = ids - self.loose(ids, {self.online.get(remote, "")})
-        advice, reason = "delete", "its commit is in the default branch"
-        if commit not in self.landed[remote]:
+        if commit in self.landed[remote]:
+            reason = "its commit is in the default branch"
+        elif commit in self.merged:
             reason = "it was the head of a merged pull request"
-            if commit not in self.merged:
-                reason = "neither in the default branch nor the head of a merged"
-                advice, reason = "keep", f"{reason} pull request"
-        return Verdict("ask", reason, advice, fixed=True)
+        else:
+            reason = "neither in the default branch nor the head of a merged"
+            return keep(f"{reason} pull request", fixed=True)
+        return Verdict("ask", reason, "delete", fixed=True)
 
     # ----- the commands -----
 
@@ -881,7 +880,7 @@ class Cleanup:
         say(f"{when}: {here}, {servers} server branches")
 
     def show_list(self) -> int:
-        """Print every item, the counts and the server delete commands."""
+        """Print every item and the counts."""
         total = self.settle()
         for key, verdict in self.survey().items():
             mark = f", deferred by {self.deferred[key]}" if key in self.deferred else ""
@@ -915,7 +914,10 @@ class Cleanup:
             going += [x for x in safe if x not in left]
         failed = bool(refused)
         try:
-            self.defer([x for x in dict.fromkeys(defers) if x in known])
+            for key in [x for x in dict.fromkeys(defers) if x in known]:
+                session = self.session or "an unnamed session"
+                self.append("deferred.jsonl", {"key": key, "session": session})
+                say(f"deferred {key}")
             for key in sorted(going, key=lambda x: not x.startswith("folder:")):
                 failed |= not self.delete(key, picked=key in picks)
         except OSError as error:
@@ -929,20 +931,10 @@ class Cleanup:
         state = self.state
         found = {state.key(x) for x in state.branches}
         for folder in (state.own, *state.linked.values()):
-            found |= {folder.key, folder.files_key}
+            found |= {folder.key, folder.key.replace("folder", "files", 1)}
         found |= {f"remote:{x}/{y}@{commit}" for (x, y), commit in self.heads.items()}
         found |= {f"path:{x}" for x in self.own_paths(self.records)}
         return found | self.leftovers().keys()
-
-    def defer(self, keys: list[str]) -> None:
-        """Record items to keep at their present commit."""
-        session = self.session or "an unnamed session"
-        if keys:
-            self.append(
-                "deferred.jsonl", [{"key": x, "session": session} for x in keys]
-            )
-        for key in keys:
-            say(f"deferred {key}")
 
     def delete(self, key: str, *, picked: bool) -> bool:
         """Judge one item again and delete it; return ``False`` for a failure."""
@@ -961,7 +953,7 @@ class Cleanup:
         if verdict.fixed or not (picked or verdict.kind == "safe"):
             say(f"left {key}: {verdict.reason}")
             return not picked
-        self.append("restore.jsonl", [{"kind": kind, "name": name, "commit": commit}])
+        self.append("restore.jsonl", {"kind": kind, "name": name, "commit": commit})
         ref, section = f"refs/heads/{name}", f"branch.{name}"
         try:
             if folder:
@@ -1043,7 +1035,10 @@ class Cleanup:
         state, own = self.state, self.state.own
         found: dict[str, str] = {}
         sent: set[str] = set()
-        mirrors = {x for x in self.remotes if self.is_mirror(x)}
+        mirrors: set[str] = set()
+        for remote in self.remotes:
+            with contextlib.suppress(CommandError):  # one that can't be read counts
+                mirrors |= {remote} if self.is_this(remote) else set()
         for (remote, name), commit in state.tracking.items():
             if remote not in mirrors and not self.is_temporary(name):
                 sent.add(commit)
@@ -1052,22 +1047,16 @@ class Cleanup:
             found[key] = "its commits are on no server branch, push them"
         try:
             left = left_behind(self.git_folder, own.head) - {own.head}
+        except FileNotFoundError:  # HEAD never moved, or git was told to keep no log
+            return found
         except OSError as error:
-            if own.head.strip("0"):
-                found[own.key] = f"look for commits on no branch yourself: {error}"
+            found[own.key] = f"look for commits on no branch yourself: {error}"
             return found
         here = self.present(left) if left else left
         for commit in sorted(self.loose(here, sent | {*state.branches.values()})):
             step = f"on no branch, keep it with git branch kept-{commit[:12]} {commit}"
             found[f"folder:{own.path}@{commit}"] = step
         return found
-
-    def is_mirror(self, remote: str) -> bool:
-        """Say whether a remote is known to be this repository."""
-        try:
-            return self.is_this(remote)
-        except CommandError:
-            return False
 
     def own_paths(self, records: list[Record], needed: str = "") -> list[str]:
         """Return the settings' own folders that are not empty.
@@ -1096,10 +1085,14 @@ class Cleanup:
 
 def unfinished(folder: Folder, git_folder: Path) -> dict[str, str]:
     """Return a folder's files key with what is still to be finished in it."""
-    steps = [f"finish or stop {x}" for x in OPERATIONS & {*os.listdir(git_folder)}]
-    if changed := unsaved(folder.path)[0]:
+    steps = [
+        f"finish or stop the {x} operation"
+        for x in OPERATIONS & {*os.listdir(git_folder)}
+    ]
+    if changed := unsaved(folder.path, git_folder)[0]:
         steps.append(f"commit or remove {some(changed)}")
-    return {folder.files_key: ", ".join(sorted(steps))} if steps else {}
+    key = folder.key.replace("folder", "files", 1)
+    return {key: ", ".join(sorted(steps))} if steps else {}
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
