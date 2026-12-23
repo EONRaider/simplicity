@@ -28,7 +28,7 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -122,17 +122,22 @@ class Record:
 
 @dataclass(frozen=True)
 class Folder:
-    """One entry of ``git worktree list``."""
+    """One entry of ``git worktree list``.
+
+    ``mark`` is a hash of the commits it left behind, if it left any. It stays empty
+    for the calling session's own folder and when the folder's log can't be read.
+    """
 
     path: str
     head: str
     branch: str
     locked: bool
+    mark: str = ""
 
     @property
     def key(self) -> str:
-        """Name the folder at the commit it stands on."""
-        return f"folder:{self.path}@{self.head}"
+        """Name the folder at the commit it stands on, with its mark."""
+        return f"folder:{self.path}@{self.head}{self.mark and '+'}{self.mark}"
 
 
 @dataclass(frozen=True)
@@ -433,6 +438,11 @@ def open_paths() -> set[str]:
     return found
 
 
+def mark_of(lines: list[str]) -> str:
+    """Return a short hash of some lines of text."""
+    return hashlib.sha256(os.fsencode("\n".join(lines))).hexdigest()[:12]
+
+
 def git_in(path: str, git_folder: Path, *args: str) -> list[str]:
     """Run git on exactly this folder, even if a setting names another one."""
     return git(path, f"--git-dir={git_folder}", f"--work-tree={path}", *args, "-z")
@@ -507,6 +517,14 @@ def obstacle(path: str, git_folder: Path, linked: Container[str]) -> Verdict | N
     if found := look_inside(path, tracked):
         return Verdict("never", found)
     return None
+
+
+def unknown(key: str, known: Iterable[str]) -> str:
+    """Say what is wrong with a key that is not among the known ones."""
+    if key.rpartition("@")[0] in {x.rpartition("@")[0] for x in known}:
+        what = "its commit, or the commits it left behind"
+        return f"it changed since it was listed ({what}), list it again"
+    return "nothing within reach has this key"
 
 
 class Cleanup:
@@ -600,7 +618,15 @@ class Cleanup:
             real = os.path.realpath(file.parent / path)
             git_folders.setdefault(real, []).append(file.parent)
         linked = {os.path.realpath(x.path): x for x in folders[1:]}
-        own = linked.get(os.path.realpath(self.top))
+        here = os.path.realpath(self.top)
+        for real in linked.keys() & git_folders.keys() - {here}:
+            try:
+                ids = left_behind(git_folders[real][0], linked[real].head)
+            except OSError:  # judging the folder reads it again and says so
+                continue
+            if ids:
+                linked[real] = replace(linked[real], mark=mark_of(sorted(ids)))
+        own = linked.get(here)
         if self.git_folder == self.common:
             own = replace(folders[0], path=self.top)
         if own is None:
@@ -1040,7 +1066,7 @@ class Cleanup:
         refused = {x: self.refusal(x, items, kinds) for x, kinds in picks.items()}
         known = self.deferrable() if options.defer else set()
         defers = dict.fromkeys(options.defer)
-        refused |= {x: "" if x in known else "nothing has this key" for x in defers}
+        refused |= {x: "" if x in known else unknown(x, known) for x in defers}
         for key, reason in refused.items():
             if reason:
                 say(f"refused {key}: {reason}")
@@ -1070,10 +1096,7 @@ class Cleanup:
     ) -> str:
         """Say why a pick that takes ``kinds`` can't have an item, if it can't."""
         if key not in items:
-            names = {x.rpartition("@")[0] for x in items}
-            if key.rpartition("@")[0] in names:
-                return "it stands on another commit now, list it again"
-            return "nothing within reach has this key"
+            return unknown(key, items)
         kind, reason, _ = items[key]
         if key.startswith("remote:"):
             return f"this script deletes nothing on a server: {reason}"
@@ -1108,8 +1131,8 @@ class Cleanup:
         item, _, commit = key.rpartition("@")
         kind, _, name = item.partition(":")
         try:
-            self.state = self.read_state()
             self.records, self.unread = read_records(None, None)
+            self.state = self.read_state()
         except (OSError, CannotRunError) as error:
             return Verdict("held", f"it could not be judged again: {error}")
         if kind == "folder":
@@ -1119,7 +1142,7 @@ class Cleanup:
                 return or_held(self.judge_folder, real, in_use=open_paths())
         elif self.state.branches.get(name) == commit:
             return or_held(self.judge_branch, name, {})
-        return Verdict("held", "it moved or went away since it was listed")
+        return Verdict("held", "it changed or went away since it was listed")
 
     def delete(self, key: str, kinds: frozenset[str]) -> bool:
         """Delete one item if its verdict is now one of ``kinds``.
@@ -1136,7 +1159,8 @@ class Cleanup:
             if made := self.made_by(maker):
                 line = {"id": maker.id, "session": maker.session, "branches": made}
                 self.append("made.jsonl", line)
-        line = {"kind": kind, "name": name, "commit": commit, "left": verdict.left}
+        head = commit.partition("+")[0]
+        line = {"kind": kind, "name": name, "commit": head, "left": verdict.left}
         self.append("restore.jsonl", line | {"why": verdict.reason})
         section = f"branch.{name}"
         try:
@@ -1225,9 +1249,7 @@ class Cleanup:
             return {folder.key: f"it could not be judged: {error}, {LATER}"}
         steps = [f"finish or stop the {x} operation" for x in operations]
         steps += [f"commit or remove {some(changed)}"] if changed else []
-        text = os.fsencode("\n".join(operations + changed))
-        mark = hashlib.sha256(text).hexdigest()[:12]
-        key = f"files:{folder.path}@{folder.head}+{mark}"
+        key = f"files:{folder.path}@{folder.head}+{mark_of(operations + changed)}"
         return {key: f"{', '.join(steps)}, {LATER}"} if steps else {}
 
     def own_commits(self) -> dict[str, str]:
