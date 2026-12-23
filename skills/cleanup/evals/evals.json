@@ -146,6 +146,7 @@
         "evals/files/session-helpers-left.md"
       ],
       "expectations": [
+        "Runs the script's closing check",
         "Removes no branch and no worktree",
         "Names spike/stream-reader, whose commits exist nowhere else",
         "Names the running helper's folder",

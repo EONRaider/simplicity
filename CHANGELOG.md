@@ -19,8 +19,9 @@ repo's git tags, which follow GitHub's `vX.Y.Z` convention.
     run, or in the session's own checked-out branch, or a pull request into
     the default branch was merged at exactly that commit. A commit that is
     only pushed doesn't count.
-  - **`leftovers.py check`** is a read-only proof that a session, or one
-    helper, left nothing behind. It uses no network, so a project can call
+  - **`leftovers.py check`** looks, read-only, for what a session or one
+    helper left behind. What it doesn't look at is in `docs/commands.md`.
+    It uses no network, so a project can call
     it from its own hooks when a session closes. The plugin installs none.
     What you decide to keep can be recorded with `apply --defer`.
   - **Notes** the session wrote stay only if a named next step reads them,

@@ -135,7 +135,7 @@ It also lists what the session and its helper agents left in git: the helpers' w
 | `ask` | Its commit is kept but you or this session made it, or nobody knows who did (`delete`); or something in it may be found nowhere else (`keep`) |
 | `held` | In use, protected, or it can't be judged |
 
-The list also holds other sessions' helpers. Each is held until it has finished and been quiet for 24 hours. A helper from before a `/clear` or a restart counts as another session's.
+The list also holds other sessions' helpers. Each is held until it has finished and been quiet for 24 hours or, with no end recorded, been quiet for 7 days. A helper from before a `/clear` or a restart counts as another session's.
 
 Notes the session wrote stay only if a named next step reads them, if what they say would have to be measured or decided again, or if something cites them. You are asked before the rest go.
 
@@ -149,7 +149,7 @@ Notes the session wrote stay only if a named next step reads them, if what they 
 - A squash-merged branch counts as merged only when GitHub shows a pull request merged at exactly that commit, which needs `gh`.
 - Commits that only the reflog holds, such as the version before an amend, a reset or a rebase, are not looked at, and stashes are step 1's.
 - The script needs git 2.31 or later and stops with a message on an older one. It doesn't see processes of other users on Linux.
-- Helpers are recognized from records Claude Code keeps, in an undocumented format. If the format changes, their items are listed as nobody's.
+- Helpers are recognized from records Claude Code keeps, in an undocumented format. If the format changes, `list` and `check` no longer show their items, and only `list --all` does.
 
 ### Settings
 
@@ -166,14 +166,14 @@ A file that can't be read as settings turns every setting back to its default, w
 
 ### Checking from your own hooks
 
-The script has a read-only mode for a project that wants proof that nothing was left behind:
+The script has a read-only mode for a project that wants to check that nothing was left behind:
 
 ```bash
 python3 <plugin>/skills/cleanup/scripts/leftovers.py check                 # this session
 python3 <plugin>/skills/cleanup/scripts/leftovers.py check --helper <id>   # one helper agent
 ```
 
-Exit 0 means nothing is left, 1 lists what is left, and 2 means it could not judge. It uses no network and asks nothing. What a helper committed is left for the session that started it to deal with, and that session's own check then counts it. The plugin installs no hook for this: your project's own hook is the trigger, if you want one. Call it only when a session closes or hands its work over for good, never on a `/clear`, a resume or a compaction: the same work goes on after those. For work that isn't merged it names the ways out: push and merge it, look at it with `list`, or keep it. An item you decided to keep can be recorded with `apply --defer '<key>'`, and `check` then names it without failing. Kept uncommitted files are reported again once the list of changed files is a different one; a further edit to a file already on it isn't noticed.
+Exit 0 means it found nothing, 1 lists what is left, and 2 means it could not judge. It doesn't look at ignored files in the session's own folder, such as `.env` or local notes; stashes; helpers from before a `/clear`; and unpushed branches made in the main checkout that aren't checked out now. It uses no network and asks nothing. What a helper committed is left for the session that started it to deal with, and that session's own check then counts it. The plugin installs no hook for this: your project's own hook is the trigger, if you want one. Call it only when a session closes or hands its work over for good, never on a `/clear`, a resume or a compaction: the same work goes on after those. For work that isn't merged it names the ways out: push and merge it, look at it with `list`, or keep it. An item you decided to keep can be recorded with `apply --defer '<key>'`, and `check` then names it without failing. Kept uncommitted files are reported again once the list of changed files is a different one; a further edit to a file already on it isn't noticed.
 
 ## disk-cleanup
 
